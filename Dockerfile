@@ -11,7 +11,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
-FROM nginx:1.30-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 
 RUN rm -f /etc/nginx/conf.d/default.conf \
   && mkdir -p /var/cache/nginx /usr/share/nginx/html \
