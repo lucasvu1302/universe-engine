@@ -10,6 +10,7 @@ Generated index of workspace-wide (`UNIV`) rules. Read it before changing code i
 | --- | --- | --- |
 | [ADR-UNIV-2026-11-23-001](decisions/ADR-UNIV-2026-11-23-001-standalone-repo-and-kit-governance.md) | `*` | Keep universe-engine as a standalone personal repository with agent-kit (`UNIV` ADRs, `CHANGELOG.md`, CodeGraph) committed at root; keep `docs/task-report/`, `.tmp/`, `.codegraph/` and `.claude/settings.local.json` gitignored and excluded from Docker builds. |
 | [ADR-UNIV-2026-11-28-001](decisions/ADR-UNIV-2026-11-28-001-layered-architecture-file-naming-and-two-tier-i18n.md) | `src/**`, `e2e/**` | Keep `src/simulation/` pure `.ts` (no `zustand`/React); share helpers via `src/engine/` (never `@/scenes/SpaceGames/`); use declarative lab/game registries; ban `Wave*`/`wave*` filenames (`PascalCase` components/managers/`*Physics`, `camelCase` data/stores/registries); use Two-Tier i18n. |
+| [ADR-UNIV-2026-11-30-001](decisions/ADR-UNIV-2026-11-30-001-mit-licence-with-the-name-icon-and-planet-maps-kept-out.md) | `LICENSE`, `README.md`, `package.json`, `index.html`, `public/**`, `src/engine/assets/**` | Keep LICENSE GitHub's MIT text with only 2026 and Lucasvu Labs filled in. The 3D Universe Engine name, the app icon and public/textures/planets stay outside it, as README › License says. Add a third-party image, sound or model only with its source and a redistributable licence. |
 
 ## Proposed (not binding)
 

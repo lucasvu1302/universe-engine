@@ -1,7 +1,21 @@
-# 🌌 3D Universe Engine
+<h1 align="center">🌌 3D Universe Engine</h1>
 
-> **Real-Time Interactive 3D Universe Exploration Engine running natively in the browser.**  
-> *Space Engine × NASA × Interstellar × Awwwards × AAA Game UI*  
+<p align="center"><b>A real-time, interactive 3D universe that runs in your browser.</b><br>
+Fly from the Sun to the edge of the observable universe, land on other worlds, run physics labs and play space games. No account, no API key, and it keeps working offline.</p>
+
+<p align="center">
+  <a href="https://universe.lucasvu.io.vn"><img src="https://img.shields.io/badge/live-universe.lucasvu.io.vn-0ea5e9" alt="Live site"></a>
+  <a href="https://github.com/lucasvu1302/universe-engine/actions/workflows/docker-publish.yml"><img src="https://github.com/lucasvu1302/universe-engine/actions/workflows/docker-publish.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="https://universe.lucasvu.io.vn"><b>Open it in your browser</b></a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#contributing">Contributing</a> ·
+  <a href="#license">License</a>
+</p>
+
 > **100% Native • Zero API Keys • Zero Cost • Offline-First**
 
 [![React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
@@ -60,37 +74,61 @@
 
 ---
 
-## 🚀 Getting Started
+## Getting started
 
-### Prerequisites
-- Node.js 26+
-- [pnpm](https://pnpm.io/) 12+
+The quickest way is the live site, [universe.lucasvu.io.vn](https://universe.lucasvu.io.vn). It needs a browser with WebGL 2.
 
-### Quickstart (Zero Configuration Needed)
+### Run it locally
+
+You need Node.js 26 or later and [pnpm](https://pnpm.io/) 12.23 or later.
+
 ```bash
-# Clone the repository
 git clone https://github.com/lucasvu1302/universe-engine.git
-
-# Navigate into the project folder
 cd universe-engine
-
-# Install dependencies
 pnpm install
-
-# Start local dev server at http://localhost:3000
 pnpm dev
 ```
 
-### Build & Verification
+The dev server runs at http://localhost:3000.
+
+### Run the Docker image
+
+Every push to `main` publishes a `linux/amd64` image that serves the built site with nginx on port 8080:
+
 ```bash
-pnpm typecheck   # TypeScript check (0 errors)
-pnpm lint        # ESLint check (0 warnings)
-pnpm test        # Vitest unit test suite (12/12 pass)
-pnpm test:e2e    # Playwright E2E suite (14/14 pass)
-pnpm build       # Fast production build (143ms)
+docker run --rm -p 8080:8080 ghcr.io/lucasvu1302/universe-engine:latest
+```
+
+Then open http://localhost:8080.
+
+### Checks
+
+```bash
+pnpm typecheck   # TypeScript
+pnpm lint        # ESLint
+pnpm test        # Vitest unit tests
+pnpm test:e2e    # Playwright end-to-end tests in Desktop Chrome and Mobile Chrome
+pnpm build       # Production build into dist/
 ```
 
 ---
 
-## 📜 License
-MIT License. Built for modern high-performance browser graphics.
+## Contributing
+
+Bug reports, ideas and pull requests are welcome.
+
+- [Contributing](CONTRIBUTING.md): how to report a bug, suggest a feature or send a pull request, and the [Code of Conduct](CODE_OF_CONDUCT.md).
+- [Security](SECURITY.md): how to report a vulnerability privately, and what the app does in your browser.
+- [Decisions](DECISIONS.md) · [Changelog](CHANGELOG.md)
+
+## License
+
+3D Universe Engine's code and documentation are available under the [MIT License](LICENSE), © 2026 Lucasvu Labs.
+
+The licence does not cover:
+
+- **The name and the icon.** The 3D Universe Engine name and its app icon, the SVG drawn in `index.html` and `public/manifest.webmanifest`, are © 2026 Lucasvu Labs, all rights reserved. A fork or a copy that you distribute or host needs a name and an icon of its own.
+- **The planet maps in `public/textures/planets/`.** These images come from third parties, and where they came from was not recorded when they were added. They are not available under the MIT License, and they will be replaced with maps whose licence allows sharing them.
+- **Dependencies.** Each package keeps its own licence. GSAP, for example, uses its [Standard "No Charge" License](https://gsap.com/standard-license).
+
+The reasons are in [ADR-UNIV-2026-11-30-001](decisions/ADR-UNIV-2026-11-30-001-mit-licence-with-the-name-icon-and-planet-maps-kept-out.md).

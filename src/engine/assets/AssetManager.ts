@@ -14,7 +14,8 @@ export class AssetManager {
   // Non-color data masks must remain in linear NoColorSpace
   private readonly LINEAR_DATA_KEYS = new Set<string>(['earth_specular', 'earth_clouds']);
 
-  // Local authentic NASA / Three.js public domain planetary maps (bundled locally in /public)
+  // Third-party planetary maps bundled in /public/textures/planets. Their source was not recorded, so they
+  // stay outside the MIT License until they are replaced (ADR-UNIV-2026-11-30-001).
   private readonly LOCAL_MAPS: Record<string, string> = {
     earth_day: '/textures/planets/earth_day.jpg',
     earth_night: '/textures/planets/earth_night.jpg',

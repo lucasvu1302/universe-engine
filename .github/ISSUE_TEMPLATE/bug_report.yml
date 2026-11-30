@@ -1,0 +1,51 @@
+name: Bug report
+description: Something in 3D Universe Engine does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for the report. For a security problem, use Security › Report a vulnerability instead.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did it happen?
+      options:
+        - The live site, universe.lucasvu.io.vn
+        - A local build (pnpm dev or pnpm build)
+        - The Docker image
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: Most browsers show it under Settings › About.
+      placeholder: Safari 27.2
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and operating system
+      placeholder: MacBook Air M3, macOS 27.2
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics chip
+      description: If you know it. It helps with a scene that looks wrong or runs slowly.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Where in the app you were, what you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors
+      description: Open the browser's developer tools and paste any red errors from the Console.
+      render: text
