@@ -1,6 +1,13 @@
 import { getGPUTier, type TierResult } from 'detect-gpu';
 import { useAppStore, type QualityTier } from '@/stores/useAppStore';
 
+/**
+ * Folder on the app's own origin that holds detect-gpu's GPU benchmark tables. The
+ * `detectGpuBenchmarks` Vite plugin serves it in dev and copies it into the build, so rating the
+ * GPU never asks unpkg.com (detect-gpu's default) and still works offline.
+ */
+export const GPU_BENCHMARKS_URL = `${import.meta.env.BASE_URL}detect-gpu/benchmarks`;
+
 export type ResolvedQualityTier = 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 
 export interface QualityProfile {
@@ -155,7 +162,7 @@ export class PerformanceManager {
 
   private async initGPUTier() {
     try {
-      this.gpuTierResult = await getGPUTier();
+      this.gpuTierResult = await getGPUTier({ benchmarksURL: GPU_BENCHMARKS_URL });
       const isSoftwareRenderer =
         typeof this.gpuTierResult?.gpu === 'string' &&
         /swiftshader|llvmpipe|softpipe|microsoft basic render/i.test(this.gpuTierResult.gpu);
