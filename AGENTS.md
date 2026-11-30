@@ -37,8 +37,8 @@ universe-engine's identity on top of the owner's agent kit (shared policy, kit s
 
 ## CI & Deployment
 
-- **Release branch**: `main`. Pushing to `main` triggers `.github/workflows/docker-publish.yml` (runs `typecheck`, `lint`, `test`, then builds and pushes `linux/amd64` to `ghcr.io/lucasvu1302/universe-engine:latest` and `sha-*`).
-- **Container**: `Dockerfile` + `docker/nginx.conf` — hardened unprivileged `nginx:1.30-alpine` static SPA serving `/usr/share/nginx/html` on port `8080` with `/healthz`, immutable asset caching, and security headers.
+- **Release branch**: `main`. `pull_request` to `main` runs `verify` (`typecheck`, `lint`, `test`); pushing to `main` triggers `.github/workflows/docker-publish.yml` (runs `verify`, then builds and pushes `linux/amd64` to `ghcr.io/lucasvu1302/universe-engine:latest` and `sha-*`).
+- **Container**: `Dockerfile` + `docker/nginx.conf` — hardened unprivileged `nginx:1.31-alpine` static SPA serving `/usr/share/nginx/html` on port `8080` with `/healthz`, immutable asset caching, and security headers.
 - **Production host**: `lucasvu-labs-vps` (look up connection metadata via `agk servers show lucasvu-labs-vps`; secrets never enter this repo). Deployed with `deploy/docker-compose.yml` (`127.0.0.1:18210:8080`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges`) behind host Nginx (`deploy/nginx-vhost.conf`) at `https://universe.lucasvu.io.vn`.
 
 ## Working Here

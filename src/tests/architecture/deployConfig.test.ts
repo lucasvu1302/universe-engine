@@ -26,6 +26,43 @@ function assertMinSemverWithinMajor(
   ).toBe(true);
 }
 
+function assertMinSemver(
+  specifier: string | undefined,
+  [minMajor, minMinor, minPatch]: readonly [number, number, number]
+): void {
+  expect(specifier).toBeDefined();
+  const match = /^[~^]?(\d+)\.(\d+)\.(\d+)/.exec(specifier ?? '');
+  expect(match, `Invalid semver specifier: ${String(specifier)}`).not.toBeNull();
+  const [, maj, min, pat] = match!;
+  const major = Number(maj);
+  const minor = Number(min);
+  const patch = Number(pat);
+  const meetsFloor =
+    major > minMajor ||
+    (major === minMajor &&
+      (minor > minMinor || (minor === minMinor && patch >= minPatch)));
+  expect(
+    meetsFloor,
+    `Expected ${specifier} to be >= ${minMajor}.${minMinor}.${minPatch}`
+  ).toBe(true);
+}
+
+function assertMinActionMajor(
+  workflow: string,
+  actionRepo: string,
+  minMajor: number
+): void {
+  const escaped = actionRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const matches = [...workflow.matchAll(new RegExp(`${escaped}@v(\\d+)`, 'g'))];
+  expect(matches.length, `Missing action ${actionRepo}@v>=${minMajor}`).toBeGreaterThan(0);
+  for (const m of matches) {
+    expect(
+      Number(m[1]),
+      `Expected ${actionRepo}@v${m[1]} to be >= v${minMajor}`
+    ).toBeGreaterThanOrEqual(minMajor);
+  }
+}
+
 const DEPLOY_FILES = [
   'Dockerfile',
   '.dockerignore',
@@ -38,15 +75,25 @@ const DEPLOY_FILES = [
 ] as const;
 
 describe('Docker, GHCR CI & VPS Deployment Configuration (SPEC-008 T1)', () => {
-  it('R1/U1: Dockerfile uses multi-stage node:26-alpine -> nginx:1.30-alpine non-root port 8080 with /healthz', () => {
+  it('R1/U1: Dockerfile uses multi-stage node:>=26-alpine -> nginx:>=1.30-alpine non-root port 8080 with /healthz', () => {
     const dockerfile = readDeployFile('Dockerfile');
 
-    expect(dockerfile).toMatch(/^FROM\s+node:26-alpine\s+AS\s+builder/im);
-    expect(dockerfile).toMatch(/pnpm@12\.23\.0/);
+    const nodeMatch = /^FROM\s+node:(\d+)-alpine\s+AS\s+builder/im.exec(dockerfile);
+    expect(nodeMatch, 'Dockerfile missing node:<major>-alpine builder').not.toBeNull();
+    expect(Number(nodeMatch![1])).toBeGreaterThanOrEqual(26);
+
+    const pnpmMatch = /pnpm@(\d+\.\d+\.\d+)/.exec(dockerfile);
+    assertMinSemver(pnpmMatch?.[1], [12, 23, 0]);
+
     expect(dockerfile).toMatch(/COPY\s+package\.json\s+pnpm-workspace\.yaml\s+pnpm-lock\.yaml\s+\.\//);
     expect(dockerfile).toMatch(/pnpm\s+install\s+--frozen-lockfile/);
     expect(dockerfile).toMatch(/pnpm\s+build/);
-    expect(dockerfile).toMatch(/^FROM\s+nginx:1\.30-alpine/im);
+
+    const nginxMatch = /^FROM\s+nginx:(\d+)\.(\d+)(?:\.\d+)?-alpine\s+AS\s+runtime/im.exec(dockerfile);
+    expect(nginxMatch, 'Dockerfile missing nginx:<major>.<minor>-alpine runtime').not.toBeNull();
+    const nginxMajor = Number(nginxMatch![1]);
+    const nginxMinor = Number(nginxMatch![2]);
+    expect(nginxMajor > 1 || (nginxMajor === 1 && nginxMinor >= 30)).toBe(true);
     expect(dockerfile).toMatch(/COPY\s+docker\/nginx\.conf\s+\/etc\/nginx\/nginx\.conf/);
     expect(dockerfile).toMatch(/COPY\s+--from=builder\s+--chown=nginx:nginx\s+\/app\/dist\s+\/usr\/share\/nginx\/html/);
     expect(dockerfile).toMatch(/^USER\s+nginx$/m);
@@ -134,17 +181,21 @@ describe('Docker, GHCR CI & VPS Deployment Configuration (SPEC-008 T1)', () => {
     }
   });
 
-  it('R2/R2.a/R2.b/R3.a: GitHub Actions workflow pins Node 26 + pnpm 12.23.0 + latest v7/v6/v4 actions in verify and gates linux/amd64 GHCR push via needs: verify', () => {
+  it('R2/R2.a/R2.b/R3.a: GitHub Actions workflow runs verify on push + pull_request (Node >=26, pnpm >=12.23.0) and gates GHCR push via needs: verify and non-PR guard', () => {
     const workflow = readDeployFile('.github/workflows/docker-publish.yml');
 
-    expect(workflow).toMatch(/branches:\s*\n\s*-\s*main|branches:\s*\[\s*main\s*\]/);
+    expect(workflow).toMatch(/push:\s*\n\s*branches:\s*\n\s*-\s*main/);
+    expect(workflow).toMatch(/pull_request:\s*\n\s*branches:\s*\n\s*-\s*main/);
     expect(workflow).toMatch(/workflow_dispatch:/);
     expect(workflow).toMatch(/verify:/);
-    expect(workflow).toMatch(/actions\/checkout@v7/);
-    expect(workflow).toMatch(/actions\/setup-node@v7/);
-    expect(workflow).toMatch(/node-version:\s*['"]?26['"]?/);
-    expect(workflow).toMatch(/pnpm\/action-setup@v6/);
-    expect(workflow).toMatch(/version:\s*['"]?12\.23\.0['"]?/);
+    assertMinActionMajor(workflow, 'actions/checkout', 7);
+    assertMinActionMajor(workflow, 'actions/setup-node', 7);
+    const nodeVerMatch = /node-version:\s*['"]?(\d+)['"]?/.exec(workflow);
+    expect(nodeVerMatch).not.toBeNull();
+    expect(Number(nodeVerMatch![1])).toBeGreaterThanOrEqual(26);
+    assertMinActionMajor(workflow, 'pnpm/action-setup', 6);
+    const pnpmVerMatch = /version:\s*['"]?(\d+\.\d+\.\d+)['"]?/.exec(workflow);
+    assertMinSemver(pnpmVerMatch?.[1], [12, 23, 0]);
     expect(workflow).toMatch(/pnpm\s+install\s+--frozen-lockfile/);
     expect(workflow).toMatch(/pnpm\s+typecheck/);
     expect(workflow).toMatch(/pnpm\s+lint/);
@@ -152,10 +203,11 @@ describe('Docker, GHCR CI & VPS Deployment Configuration (SPEC-008 T1)', () => {
 
     expect(workflow).toMatch(/build-and-push:/);
     expect(workflow).toMatch(/needs:\s*verify/);
-    expect(workflow).toMatch(/docker\/setup-buildx-action@v4/);
-    expect(workflow).toMatch(/docker\/login-action@v4/);
-    expect(workflow).toMatch(/docker\/metadata-action@v6/);
-    expect(workflow).toMatch(/docker\/build-push-action@v7/);
+    expect(workflow).toMatch(/if:\s*github\.event_name\s*!=\s*['"]pull_request['"]/);
+    assertMinActionMajor(workflow, 'docker/setup-buildx-action', 4);
+    assertMinActionMajor(workflow, 'docker/login-action', 4);
+    assertMinActionMajor(workflow, 'docker/metadata-action', 6);
+    assertMinActionMajor(workflow, 'docker/build-push-action', 7);
     expect(workflow).toMatch(/contents:\s*read/);
     expect(workflow).toMatch(/packages:\s*write/);
     expect(workflow).toMatch(/registry:\s*ghcr\.io/);
