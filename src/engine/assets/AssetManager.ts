@@ -136,6 +136,15 @@ export class AssetManager {
     canvas.height = 512;
     const ctx = canvas.getContext('2d')!;
 
+    let seed = 101;
+    for (let i = 0; i < type.length; i++) {
+      seed = (seed * 131 + type.charCodeAt(i)) % 2147483647;
+    }
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
     if (type === 'earth') {
       ctx.fillStyle = '#0f2b46';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -221,9 +230,316 @@ export class AssetManager {
         ctx.arc(x, y, 35 + (i % 5) * 20, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (type === 'io') {
+      // Sulfur-yellow & orange volcanic plains with dark obsidian calderas & crimson Pele fallout rings
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 190; i++) {
+        const x = rand() * canvas.width;
+        const y = 30 + rand() * (canvas.height - 60);
+        const rx = 20 + rand() * 68;
+        const ry = 12 + rand() * 40;
+        const palette = ['#facc15', '#f59e0b', '#fb923c', '#fde047', '#d97706'];
+        ctx.fillStyle = palette[i % palette.length];
+        ctx.globalAlpha = 0.35 + rand() * 0.4;
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Polar sulfur dioxide frost darkening
+      ctx.fillStyle = 'rgba(120, 74, 24, 0.42)';
+      ctx.fillRect(0, 0, canvas.width, 46);
+      ctx.fillRect(0, canvas.height - 46, canvas.width, 46);
+
+      // Active sulfur volcanic calderas (Loki Patera, Pele, Tvashtar) with crimson pyroclastic rings
+      for (let v = 0; v < 28; v++) {
+        const vx = 40 + rand() * (canvas.width - 80);
+        const vy = 60 + rand() * (canvas.height - 120);
+        const vr = 8 + rand() * 24;
+        if (v % 3 === 0) {
+          ctx.strokeStyle = 'rgba(185, 28, 28, 0.65)';
+          ctx.lineWidth = 4 + rand() * 5;
+          ctx.beginPath();
+          ctx.arc(vx, vy, vr * 2.1, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(vx, vy, vr * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1c1917';
+        ctx.beginPath();
+        ctx.arc(vx, vy, vr * 0.52, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ff5722';
+        ctx.beginPath();
+        ctx.arc(vx, vy, vr * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'europa') {
+      // Smooth icy water-ice shell crisscrossed by reddish-brown hydrated salt tectonic lineae
+      ctx.fillStyle = '#e5edf4';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 140; i++) {
+        const x = rand() * canvas.width;
+        const y = rand() * canvas.height;
+        const r = 18 + rand() * 55;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(203, 213, 225, 0.45)' : 'rgba(186, 146, 118, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 1.4, r * 0.7, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Global double-ridge reddish lineae network
+      for (let l = 0; l < 72; l++) {
+        let x = rand() * canvas.width;
+        let y = 20 + rand() * (canvas.height - 40);
+        let angle = rand() * Math.PI * 2;
+        ctx.strokeStyle = l % 4 === 0 ? 'rgba(124, 45, 18, 0.58)' : 'rgba(154, 72, 46, 0.46)';
+        ctx.lineWidth = 1.2 + rand() * 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let seg = 0; seg < 9; seg++) {
+          angle += (rand() - 0.5) * 0.35;
+          x += Math.cos(angle) * (28 + rand() * 34);
+          y += Math.sin(angle) * (16 + rand() * 22);
+          ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // Conamara Chaos reddish-ochre disrupted ice blocks
+      for (let c = 0; c < 18; c++) {
+        const cx = rand() * canvas.width;
+        const cy = 70 + rand() * (canvas.height - 140);
+        const cr = 10 + rand() * 18;
+        ctx.fillStyle = 'rgba(138, 66, 42, 0.42)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'ganymede') {
+      // Dark ancient Galileo Regio polygons + bright grooved sulci terrain + bright ray craters
+      ctx.fillStyle = '#9b968d';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Dark ancient cratered regions
+      for (let d = 0; d < 26; d++) {
+        const x = rand() * canvas.width;
+        const y = 50 + rand() * (canvas.height - 100);
+        const rx = 38 + rand() * 88;
+        const ry = 26 + rand() * 62;
+        ctx.fillStyle = 'rgba(72, 66, 58, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Bright tectonic grooved sulci ribbons
+      for (let g = 0; g < 44; g++) {
+        const gx = rand() * canvas.width;
+        const gy = 30 + rand() * (canvas.height - 60);
+        const len = 80 + rand() * 180;
+        const ang = (rand() - 0.5) * 1.1;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.rotate(ang);
+        for (let lane = -3; lane <= 3; lane++) {
+          ctx.strokeStyle = lane % 2 === 0 ? 'rgba(226, 232, 240, 0.36)' : 'rgba(100, 95, 88, 0.30)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-len * 0.5, lane * 3.5);
+          ctx.lineTo(len * 0.5, lane * 3.5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Bright icy ray craters
+      for (let c = 0; c < 36; c++) {
+        const cx = rand() * canvas.width;
+        const cy = 40 + rand() * (canvas.height - 80);
+        const cr = 4 + rand() * 10;
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.78)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'callisto') {
+      // Dark ancient crust densely peppered with bright ice-excavated craters & Valhalla multi-ring basin
+      ctx.fillStyle = '#474542';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 120; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(92, 86, 78, 0.32)' : 'rgba(38, 36, 33, 0.35)';
+        ctx.beginPath();
+        ctx.arc(rand() * canvas.width, rand() * canvas.height, 16 + rand() * 44, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Valhalla concentric multi-ring basin
+      for (let ring = 1; ring <= 8; ring++) {
+        ctx.strokeStyle = `rgba(203, 213, 225, ${0.42 - ring * 0.04})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(360, 230, ring * 13, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Dense bright white ice craters
+      for (let c = 0; c < 240; c++) {
+        const cx = rand() * canvas.width;
+        const cy = 24 + rand() * (canvas.height - 48);
+        const cr = 1.5 + rand() * 7.5;
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(71, 69, 66, 0.85)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, cr * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'triton') {
+      // Pinkish-lavender nitrogen frost, cantaloupe dimpled terrain & dark wind-blown geyser streaks
+      ctx.fillStyle = '#c8b4bf';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Cantaloupe terrain cellular dimples in northern hemisphere
+      for (let i = 0; i < 380; i++) {
+        const cx = rand() * canvas.width;
+        const cy = 35 + rand() * (canvas.height * 0.58);
+        const cr = 6 + rand() * 14;
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(166, 140, 152, 0.45)' : 'rgba(218, 200, 210, 0.4)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, cr * 1.2, cr * 0.85, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(116, 94, 106, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+
+      // Pinkish-white south polar nitrogen ice cap
+      const capGrad = ctx.createLinearGradient(0, canvas.height * 0.62, 0, canvas.height);
+      capGrad.addColorStop(0, 'rgba(241, 226, 232, 0)');
+      capGrad.addColorStop(0.4, 'rgba(244, 224, 230, 0.78)');
+      capGrad.addColorStop(1, 'rgba(252, 240, 244, 0.95)');
+      ctx.fillStyle = capGrad;
+      ctx.fillRect(0, canvas.height * 0.62, canvas.width, canvas.height * 0.38);
+
+      // Dark nitrogen geyser wind-blown plumes across southern cap
+      for (let g = 0; g < 28; g++) {
+        const gx = rand() * canvas.width;
+        const gy = canvas.height * (0.64 + rand() * 0.28);
+        ctx.fillStyle = 'rgba(42, 34, 44, 0.62)';
+        ctx.beginPath();
+        ctx.ellipse(gx, gy, 24 + rand() * 34, 3 + rand() * 4, 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'enceladus') {
+      // High-albedo pristine water ice with glowing cyan-blue south polar Tiger Stripes
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < 90; i++) {
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(226, 232, 240, 0.55)' : 'rgba(255, 255, 255, 0.6)';
+        ctx.beginPath();
+        ctx.arc(rand() * canvas.width, rand() * (canvas.height * 0.72), 12 + rand() * 32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 4 Iconic South Polar Tiger Stripes (Alexandria, Cairo, Baghdad, Damascus sulci)
+      for (let s = 0; s < 4; s++) {
+        const baseY = canvas.height - 88 + s * 17;
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.78)';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.moveTo(80, baseY);
+        for (let x = 120; x <= canvas.width - 80; x += 48) {
+          ctx.lineTo(x, baseY + Math.sin(x * 0.02 + s * 1.4) * 6);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.92)';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+    } else if (type === 'titan') {
+      // Dense golden-amber haze with dark polar hydrocarbon seas (Kraken Mare / Ligeia Mare)
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let b = 0; b < 24; b++) {
+        ctx.fillStyle = b % 2 === 0 ? 'rgba(245, 158, 11, 0.25)' : 'rgba(180, 83, 9, 0.22)';
+        ctx.fillRect(0, (b / 24) * canvas.height, canvas.width, canvas.height / 24);
+      }
+      ctx.fillStyle = 'rgba(41, 24, 10, 0.55)';
+      for (let m = 0; m < 12; m++) {
+        ctx.beginPath();
+        ctx.ellipse(120 + rand() * 780, 42 + rand() * 55, 35 + rand() * 55, 16 + rand() * 24, rand(), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (type === 'iapetus') {
+      // Iconic two-tone Cassini Regio (coal-black leading side vs snow-white trailing side)
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, 0);
+      grad.addColorStop(0.0, '#1e1b18');
+      grad.addColorStop(0.38, '#292524');
+      grad.addColorStop(0.54, '#cbd5e1');
+      grad.addColorStop(0.85, '#f1f5f9');
+      grad.addColorStop(1.0, '#1e1b18');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let c = 0; c < 65; c++) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(rand() * canvas.width, 40 + rand() * (canvas.height - 80), 8 + rand() * 24, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } else if (type === 'mimas') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let c = 0; c < 55; c++) {
+        ctx.fillStyle = 'rgba(100, 116, 139, 0.45)';
+        ctx.beginPath();
+        ctx.arc(rand() * canvas.width, 40 + rand() * (canvas.height - 80), 6 + rand() * 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Giant Herschel crater
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.arc(480, 250, 74, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+    } else if (type === 'miranda') {
+      ctx.fillStyle = '#b8c2cc';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      // Chevron & ovoid coronae tectonic scars
+      for (let i = 0; i < 6; i++) {
+        const cx = 140 + i * 150;
+        const cy = 140 + (i % 2) * 180;
+        for (let r = 1; r <= 4; r++) {
+          ctx.strokeStyle = r % 2 === 0 ? '#475569' : '#f1f5f9';
+          ctx.lineWidth = 4;
+          ctx.strokeRect(cx - r * 14, cy - r * 10, r * 28, r * 20);
+        }
+      }
     } else {
       ctx.fillStyle = baseColor;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let c = 0; c < 36; c++) {
+        ctx.fillStyle = c % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.18)';
+        ctx.beginPath();
+        ctx.arc(rand() * canvas.width, rand() * canvas.height, 10 + rand() * 34, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
       grad.addColorStop(0, 'rgba(255,255,255,0.18)');

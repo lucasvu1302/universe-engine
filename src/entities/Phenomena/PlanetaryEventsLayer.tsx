@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import {
   evaluateEventBurstMultiplier,
   getPlanetaryEvents,
@@ -27,7 +28,6 @@ interface PlanetaryEventsLayerProps {
   ringOuterRadius?: number;
 }
 
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 const UP_Y = new THREE.Vector3(0, 1, 0);
 const AURORA_DESIGN_RADIUS = 3.0;
 
@@ -584,6 +584,7 @@ export const PlanetaryEventsLayer: React.FC<PlanetaryEventsLayerProps> = ({
 
   // Scratch vectors reused across frames (zero per-frame allocations)
   const scratchWorldPos = useMemo(() => new THREE.Vector3(), []);
+  const scratchWorldScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
   const scratchAntiDir = useMemo(() => new THREE.Vector3(), []);
   const scratchInvTiltQuat = useMemo(() => new THREE.Quaternion(), []);
   const scratchXAxis = useMemo(() => new THREE.Vector3(1, 0, 0), []);
@@ -933,7 +934,9 @@ export const PlanetaryEventsLayer: React.FC<PlanetaryEventsLayerProps> = ({
     }
 
     root.getWorldPosition(scratchWorldPos);
-    const camDist = state.camera.position.distanceTo(scratchWorldPos);
+    root.getWorldScale(scratchWorldScale);
+    const effectiveScale = Math.max(0.001, scratchWorldScale.x);
+    const camDist = state.camera.position.distanceTo(scratchWorldPos) / effectiveScale;
     const { fadeStart, cullDist } = getPlanetaryLodThresholds(
       bodyId,
       visualRadius,

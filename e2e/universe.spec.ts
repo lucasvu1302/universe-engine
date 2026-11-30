@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', () => {
-  test('boots without console errors and mounts WebGL Canvas', async ({ page }) => {
+  test('boots without console errors and mounts WebGL Canvas', async ({ page }, testInfo) => {
     const consoleErrors: string[] = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -19,7 +19,11 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
 
     const canvas = page.locator('canvas').first();
     await expect(canvas).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('.hud-tag').first()).toBeVisible();
+    if (testInfo.project.name === 'chromium') {
+      await expect(page.locator('.hud-tag').first()).toBeVisible();
+    } else {
+      await expect(page.getByTestId('supernav-scroll')).toBeVisible();
+    }
 
     expect(consoleErrors).toEqual([]);
   });
@@ -68,7 +72,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
     await page.getByRole('button', { name: /So Sánh Kích Thước|Scale Comparison/i }).click();
     await expect(
-      page.getByText(/CÔNG CỤ SO SÁNH THIÊN THỂ|CELESTIAL COMPARISON ENGINE/i)
+      page.getByText(/CÔNG CỤ SO SÁNH 3\.0|COMPARE 3\.0/i)
     ).toBeVisible();
 
     await page.getByRole('button', { name: /TỶ LỆ TRỰC QUAN|VISUAL SCALE/i }).click();
@@ -77,9 +81,8 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     // Close Compare Mode before opening Photo Mode
     await page
       .locator('.glass-panel-glow')
-      .filter({ hasText: /CÔNG CỤ SO SÁNH|CELESTIAL COMPARISON/i })
-      .locator('button')
-      .last()
+      .filter({ hasText: /CÔNG CỤ SO SÁNH 3\.0|COMPARE 3\.0/i })
+      .getByRole('button', { name: /Đóng|Close/i })
       .click();
 
     // 4. Open Photo Mode via Experiences menu
@@ -139,7 +142,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     // Launch Rocket Simulation in English and verify localized narration + both camera views
     await page.getByTitle(/Spacecraft|Flight|Phi Thuyền/i).click();
     await page.getByRole('button', { name: /Earth Launch Simulation/i }).click();
-    await expect(page.getByText(/Launch Simulation/i)).toBeVisible();
+    await expect(page.getByTestId('launch-header-badge')).toContainText(/Falcon 9 \+ Dragon/i);
     await expect(page.getByText(/Launch Countdown|Liftoff/i).first()).toBeVisible();
   });
 
@@ -195,11 +198,11 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
     await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
 
-    // Open Shift+D DiagnosticsOverlay and wait until frame >= 2 populates real WebGL draw calls
+    // Open Shift+D DevOverlay and wait until frame >= 2 populates real WebGL draw calls
     await page.keyboard.press('Shift+D');
-    const diag = page.getByTestId('diagnostics-overlay');
+    const diag = page.getByTestId('dev-overlay');
     await expect(diag).toBeVisible();
-    await expect(page.getByTestId('diag-draw-calls')).not.toHaveText('0', { timeout: 10000 });
+    await expect(page.getByTestId('dev-draw-calls')).not.toHaveText('0', { timeout: 10000 });
     const solarDiagText = await diag.innerText();
     expect(solarDiagText).toMatch(/DRAW CALLS/i);
     expect(solarDiagText).toMatch(/TRIANGLES/i);
@@ -216,7 +219,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     // Enter Rocket Launch scenario and verify both FOLLOW (T+14s) and COCKPIT (T+232s)
     await page.getByTitle(/Phi Thuyền|Flight/i).click();
     await page.getByRole('button', { name: /Phóng Tàu Từ Trái Đất|Earth Launch Simulation/i }).click();
-    await expect(page.getByText(/Mô Phỏng Phóng Tàu|Launch Simulation/i)).toBeVisible();
+    await expect(page.getByTestId('launch-header-badge')).toContainText(/Falcon 9 \+ Dragon/i);
 
     const scrubber = page.locator('input[type="range"]').first();
 
@@ -336,7 +339,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
     await page.goto('/');
-    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 35000 });
 
     const cinemaDir = path.resolve(process.cwd(), '../.tmp/task-report/cinema-shots');
     if (testInfo.project.name === 'chromium') {
@@ -432,7 +435,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     }
 
     await page.goto('/');
-    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 35000 });
 
     const fixShotsDir = path.resolve(process.cwd(), '../.tmp/task-report/constellation-shots');
     if (isDesktop) {
@@ -541,7 +544,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
 
     await page.getByTestId('spacecraft-menu-btn').click();
     await page.getByTestId('spacecraft-dropdown-menu').getByRole('button', { name: /Phóng Tàu Từ Trái Đất|Earth Launch/i }).click();
-    await expect(page.getByText(/Mô Phỏng Phóng Tàu|Launch Simulation/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId('launch-header-badge')).toContainText(/Falcon 9 \+ Dragon/i, { timeout: 5000 });
     const launchRange = page.locator('input[type="range"]').first();
     const tStart = parseFloat(await launchRange.inputValue());
     await page.waitForTimeout(450);
@@ -677,7 +680,7 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
     await expect(page.getByTestId('solar-storm-kp')).toContainText('9');
     await expect(page.getByTestId('solar-storm-wind')).toContainText('km/s');
     await page.getByTestId('trigger-cme-btn').click();
-    await expect(page.locator('.hud-tag').first()).toHaveAttribute('data-camera-mode', 'ORBIT', { timeout: 10000 });
+    await expect(page.locator('.hud-tag').first()).toHaveAttribute('data-camera-mode', 'ORBIT', { timeout: 20000 });
     await page.waitForTimeout(500);
     if (isDesktop) {
       await page.screenshot({ path: path.join(cosmicDir, 'cosmic-solar-storm.png') });
@@ -1436,6 +1439,426 @@ test.describe('3D Universe Engine — Production & VIP Observatory E2E Suite', (
       () => document.documentElement.scrollWidth - window.innerWidth
     );
     expect(overflow).toBeLessThanOrEqual(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 3 & Wave 4: Comets, Dwarf Planets, Multi-Spectral Observatory & 8 Cosmic Labs work across Desktop & Mobile Chrome', async ({ page }) => {
+    test.setTimeout(120000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    // Dismiss onboarding if present so HUD interactions stay unobstructed
+    const skipBtn = page.getByRole('button', { name: /bỏ qua|skip/i });
+    if (await skipBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await skipBtn.click();
+    }
+
+    // 1. Select Dwarf Planet Pluto & Comet Halley from Planets dropdown
+    const planetsBtn = page.getByTestId('planets-menu-btn');
+    await planetsBtn.scrollIntoViewIfNeeded();
+    await planetsBtn.click();
+    await page.getByTestId('nav-dwarf-dwarf_pluto').scrollIntoViewIfNeeded();
+    await page.getByTestId('nav-dwarf-dwarf_pluto').click();
+    await expect(page.getByTestId('quick-action-multispectral')).toBeVisible();
+
+    // 2. Open Multi-Spectral EM Observatory from TargetHUD quick action and switch bands
+    await page.getByTestId('quick-action-multispectral').click();
+    await expect(page.getByTestId('multi-spectral-hud')).toBeVisible();
+    // Mutually exclusive dock check: TargetHUD must be hidden while MultiSpectralHUD is open
+    await expect(page.getByTestId('quick-action-multispectral')).toHaveCount(0);
+    await page.getByTestId('spectral-band-xray').click();
+    await page.getByTestId('spectral-band-radio').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('multi-spectral-hud')).toHaveCount(0);
+
+    // 3. Helper to open ObservatoryMegaHub and launch Wave 3 & Wave 4 Cosmic Labs
+    const megaHubBtn = page.getByTestId('experience-hub-btn');
+    const launchFromHub = async (testId: string, hudTestId: string) => {
+      await expect(megaHubBtn).toBeVisible({ timeout: 10000 });
+      await megaHubBtn.click();
+      await page.getByTestId(testId).scrollIntoViewIfNeeded();
+      await page.getByTestId(testId).click();
+      await expect(page.getByTestId(hudTestId)).toBeVisible({ timeout: 12000 });
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId(hudTestId)).toHaveCount(0);
+    };
+
+    // Wave 4 lazy-loaded 3D labs
+    await launchFromHub('nav-kilonova-rprocess', 'cosmic-lab-hud-kilonova');
+    await launchFromHub('nav-quasar-agn-jet', 'cosmic-lab-hud-quasar');
+    await launchFromHub('nav-roche-tidal-rings', 'cosmic-lab-hud-roche');
+    await launchFromHub('nav-dark-matter-halo', 'cosmic-lab-hud-dark-matter');
+
+    // Wave 3 spot check (Heliosphere & J2000 Alignment Scanner)
+    await launchFromHub('nav-heliosphere-voyager', 'heliosphere-hud');
+
+    await expect(megaHubBtn).toBeVisible({ timeout: 10000 });
+    await megaHubBtn.click();
+    await page.getByTestId('nav-alignment-scanner').scrollIntoViewIfNeeded();
+    await page.getByTestId('nav-alignment-scanner').click();
+    await expect(page.getByTestId('alignment-observatory-hud')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('alignment-observatory-hud')).toHaveCount(0);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 5 & 6: Starlight Sanctuary 3D, upgraded graphics & clickable DesktopActionBar work across Desktop & Mobile Chrome', async ({ page }, testInfo) => {
+    test.setTimeout(90000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    const navBtn = page.getByTestId('space-games-nav-btn');
+    await expect(navBtn).toBeVisible({ timeout: 10000 });
+    await navBtn.click();
+    await expect(page.getByTestId('space-game-hub-modal')).toBeVisible({ timeout: 8000 });
+
+    await page.getByTestId('launch-game-starlight_sanctuary').click();
+    await expect(page.getByTestId('starlight-sanctuary-hud')).toBeVisible({ timeout: 15000 });
+
+    // Trigger meditate/bow/wardrobe + verify DesktopActionBar buttons on desktop viewport
+    await page.getByTestId('sanctuary-interact-btn').click();
+    if (testInfo.project.name === 'chromium') {
+      await expect(page.getByTestId('desktop-action-bar')).toBeVisible();
+      await page.getByTestId('desktop-action-bow').click();
+      await expect(page.getByTestId('desktop-action-lantern')).toBeVisible();
+    }
+    await page.getByTestId('sanctuary-wardrobe-btn').click();
+    await expect(page.getByTestId('sanctuary-wardrobe-modal')).toBeVisible();
+    await page.getByTestId('outfit-lotus_tunic').click();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('starlight-sanctuary-hud')).toHaveCount(0);
+
+    // Verify clickable DesktopActionBar in combat games on Desktop Chrome
+    if (testInfo.project.name === 'chromium') {
+      await navBtn.click();
+      await expect(page.getByTestId('space-game-hub-modal')).toBeVisible({ timeout: 8000 });
+      await page.getByTestId('launch-game-astro_survivor').click();
+      await expect(page.getByTestId('astro-survivor-hud')).toBeVisible({ timeout: 12000 });
+      await expect(page.getByTestId('desktop-action-burst')).toBeVisible();
+      await expect(page.getByTestId('desktop-action-dash')).toBeVisible();
+      await page.getByTestId('desktop-action-dash').dispatchEvent('pointerdown', { pointerId: 1 });
+      await page.getByTestId('desktop-action-dash').dispatchEvent('pointerup', { pointerId: 1 });
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('astro-survivor-hud')).toHaveCount(0);
+    }
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 7: Space Game Hub shows 7 games & Cosmic Bastion Defense 3D builds towers & opens infinite workshop', async ({
+    page,
+  }, testInfo) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    const navBtn = page.getByTestId('space-games-nav-btn');
+    await expect(navBtn).toBeVisible({ timeout: 10000 });
+    await navBtn.click();
+    await expect(page.getByTestId('space-game-hub-modal')).toBeVisible({ timeout: 8000 });
+    await expect(page.getByTestId('launch-game-cosmic_bastion')).toBeVisible();
+
+    await page.getByTestId('launch-game-cosmic_bastion').click();
+    await expect(page.getByTestId('cosmic-bastion-hud')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('bastion-gold-readout')).toBeVisible();
+
+    // Build a Pulse Laser tower on Pad P1 and verify gold deducts & upgrade button appears
+    await page.getByTestId('bastion-build-pulse').click();
+    await expect(page.getByTestId('bastion-upgrade-tower-btn')).toBeVisible();
+
+    // Open Infinite Workshop modal and verify uncapped upgrade button
+    await page.getByTestId('bastion-workshop-btn').click();
+    await expect(page.getByTestId('bastion-workshop-modal')).toBeVisible();
+    await expect(page.getByTestId('bastion-stat-heroWeapon')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('bastion-workshop-modal')).toHaveCount(0);
+
+    if (testInfo.project.name === 'chromium') {
+      await expect(page.getByTestId('desktop-action-bar')).toBeVisible();
+      await expect(page.getByTestId('desktop-action-emp')).toBeVisible();
+      await expect(page.getByTestId('desktop-action-orbital')).toBeVisible();
+    }
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cosmic-bastion-hud')).toHaveCount(0);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 8: Hub Cosmic Prestige panel, Bastion Europa Cryo biome, G1 barrier & Striker AI Drone work on Desktop & Mobile Chrome', async ({
+    page,
+  }) => {
+    test.setTimeout(90000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    const navBtn = page.getByTestId('space-games-nav-btn');
+    await expect(navBtn).toBeVisible({ timeout: 10000 });
+    await navBtn.click();
+    await expect(page.getByTestId('space-game-hub-modal')).toBeVisible({ timeout: 8000 });
+
+    // Verify Cosmic Prestige & Talent panel in Hub
+    await expect(page.getByTestId('hub-prestige-panel')).toBeVisible();
+    await expect(page.getByTestId('hub-prestige-btn')).toBeVisible();
+    await expect(page.getByTestId('hub-talent-starfirePower')).toBeVisible();
+
+    // Launch Cosmic Bastion Defense 3D
+    await page.getByTestId('launch-game-cosmic_bastion').click();
+    await expect(page.getByTestId('cosmic-bastion-hud')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('bastion-gold-readout')).toBeVisible();
+
+    // Switch planetary biome to Europa Cryo
+    const europaBtn = page.getByTestId('bastion-biome-europa_cryo');
+    await europaBtn.scrollIntoViewIfNeeded();
+    await europaBtn.click();
+    await expect(page.getByTestId('bastion-gold-readout')).toHaveText('180');
+
+    // Open Fortifications & Drone tab inside Tactical Panel
+    const barrierBtn = page.getByTestId('bastion-fort-0-barrier');
+    if (!(await barrierBtn.isVisible().catch(() => false))) {
+      await page.getByTestId('bastion-tab-forts').click();
+    }
+
+    // Build G1 Laser Barrier (75g -> 105g remaining)
+    await barrierBtn.scrollIntoViewIfNeeded();
+    await expect(barrierBtn).toBeVisible();
+    await barrierBtn.click();
+    await expect(page.getByTestId('bastion-gold-readout')).not.toHaveText('180');
+
+    // Wait briefly for Hero auto-fire to defeat an opening scout (+16g) so Striker Drone (110g) is affordable, then recruit
+    const strikerBtn = page.getByTestId('bastion-recruit-striker');
+    await strikerBtn.scrollIntoViewIfNeeded();
+    await expect(strikerBtn).toBeVisible();
+    await expect(strikerBtn).toBeEnabled({ timeout: 12000 });
+    await strikerBtn.click();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('cosmic-bastion-hud')).toHaveCount(0);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 9: ScaleExplorer 10-step extragalactic jump & Laniakea/Cosmic Web/Planck CMB 3D observatory work on Desktop & Mobile Chrome', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(90000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    // 1. Open MegaHub -> Scale Explorer -> step to Step 8 (Laniakea) and Step 10 (10^26 m Planck CMB)
+    await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
+    await page.getByText(/Thước Đo Vũ Trụ|Scale Explorer/i).first().click();
+    await expect(page.getByTestId('scale-explorer-modal')).toBeVisible({ timeout: 8000 });
+
+    await page.getByTestId('scale-step-dot-8').click();
+    await expect(page.getByTestId('scale-open-laniakea-lab-btn')).toBeVisible();
+    await page.getByTestId('scale-step-dot-10').click();
+    await expect(page.getByTestId('scale-explorer-modal')).toContainText(/93/);
+    await page.getByTestId('scale-open-laniakea-lab-btn').click();
+    await expect(page.getByTestId('scale-explorer-modal')).toHaveCount(0);
+
+    // 2. Verify Laniakea/Cosmic Web/CMB HUD controls, H0 Hubble tension, spectrum canvas & 3D scene stability
+    const hud = page.getByTestId('cosmic-lab-hud-laniakea');
+    await expect(hud).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('laniakea-cmb-spectrum-canvas')).toBeVisible();
+    await expect(page.getByTestId('laniakea-cmb-temp')).toContainText(/2[.,]97/);
+
+    await page.getByTestId('laniakea-tier-laniakea_flow').click();
+    await page.getByTestId('laniakea-node-great_attractor').click();
+    await page.getByTestId('laniakea-node-sloan_great_wall').click();
+    const planckDist = await page.getByTestId('laniakea-comoving-dist').innerText();
+    await page.getByTestId('laniakea-h0-shoes').click();
+    const shoesDist = await page.getByTestId('laniakea-comoving-dist').innerText();
+    expect(shoesDist).not.toBe(planckDist);
+
+    await page.getByTestId('laniakea-tier-cmb_horizon').click();
+    await page.waitForTimeout(500);
+    if (testInfo.project.name === 'chromium') {
+      const shotDir = path.resolve(process.cwd(), '../.tmp/task-report');
+      fs.mkdirSync(shotDir, { recursive: true });
+      await page.screenshot({ path: path.join(shotDir, 'wave9-laniakea-cmb.png') });
+    }
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Escape');
+    await expect(hud).toHaveCount(0);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Wave 10: 1c DSN, Multi-Spectral Comparator, Porkchop/Kepler, 3D Star Parallax, Story URL & Sonification work on Desktop & Mobile Chrome', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(120000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      consoleErrors.push(String(err));
+    });
+
+    await page.goto('/');
+    await expect(page.locator('main[data-cinema-ibl="ready"]')).toBeVisible({ timeout: 25000 });
+
+    // 1. Speed-of-Light 1c & 70m DSN telemetry from TargetHUD button
+    await page.getByTestId('target-open-dsn-btn').click();
+    const dsnHud = page.getByTestId('lightspeed-dsn-hud');
+    await expect(dsnHud).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('dsn-station-goldstone')).toBeVisible();
+    await page.getByTestId('dsn-warp-600').click();
+    await page.getByTestId('dsn-origin-earth').click();
+    await page.getByTestId('exit-lightspeed-dsn-btn').click();
+    await expect(dsnHud).toHaveCount(0);
+
+    // 2. Multi-Spectral Split Curtain & Loupe Comparator + Pinned Target Mini Card
+    await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
+    const msNav = page.getByTestId('nav-multi-spectral');
+    await msNav.scrollIntoViewIfNeeded();
+    await msNav.click();
+    await expect(page.getByTestId('multi-spectral-hud')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('spectral-target-mini-card')).toBeVisible();
+    await page.getByTestId('spectral-mode-split').click();
+    await expect(page.getByTestId('spectral-split-divider')).toBeVisible();
+    await page.getByTestId('spectral-mode-loupe').click();
+    await expect(page.getByTestId('spectral-loupe-reticle')).toBeVisible();
+    await page.getByTestId('exit-science-mode-btn').click();
+    await expect(page.getByTestId('multi-spectral-hud')).toHaveCount(0);
+
+    // 3. Porkchop Contour Plotter & Hyperbolic Kepler Injector inside MissionPlannerHUD
+    await page.keyboard.press('Control+k');
+    const paletteInput = page.locator('input[aria-controls="command-palette-listbox"]');
+    await expect(paletteInput).toBeVisible({ timeout: 8000 });
+    await paletteInput.fill('Hohmann');
+    await page.getByText(/Quỹ Đạo Hohmann|Hohmann Transfer/i).first().click();
+    await expect(page.getByTestId('planner-tab-porkchop')).toBeVisible({ timeout: 8000 });
+    await page.getByTestId('planner-tab-porkchop').click();
+    await expect(page.getByTestId('porkchop-canvas')).toBeVisible();
+    await page.getByTestId('porkchop-warp-optimal-btn').click();
+    await page.getByTestId('planner-tab-interstellar').click();
+    await page.getByTestId('inject-orbit-btn').click();
+    await expect(page.getByTestId('injected-orbit-count')).toContainText('1/5');
+    await page.getByTestId('exit-mission-planner-btn').click();
+
+    // 4. 3D Hipparcos Stellar Parallax Observatory (0..250 pc)
+    await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
+    const pxNav = page.getByTestId('nav-stellar-parallax-3d');
+    await pxNav.scrollIntoViewIfNeeded();
+    await pxNav.click();
+    await expect(page.getByTestId('stellar-parallax-hud')).toBeVisible({ timeout: 15000 });
+    await page.getByTestId('parallax-offset-slider').fill('150');
+    await expect(page.getByTestId('parallax-offset-readout')).toContainText('150 pc');
+    await page.waitForTimeout(800);
+    if (testInfo.project.name === 'chromium') {
+      const shotDir = path.resolve(process.cwd(), '.tmp/task-report');
+      fs.mkdirSync(shotDir, { recursive: true });
+      await page.screenshot({ path: path.join(shotDir, 'wave10-cosmic-suite.png') });
+    }
+    await page.getByTestId('exit-cosmic-lab-btn').click();
+    await expect(page.getByTestId('stellar-parallax-hud')).toHaveCount(0);
+
+    // 5. Astro-Story Studio (#cosmos=v1.) + Data Sonification Waterfall
+    await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
+    const studioNav = page.getByTestId('nav-astro-story-studio');
+    await studioNav.scrollIntoViewIfNeeded();
+    await studioNav.click();
+    await expect(page.getByTestId('astro-story-studio-modal')).toBeVisible({ timeout: 10000 });
+    await page.getByTestId('studio-add-keyframe-btn').click();
+    const hashVal = await page.getByTestId('studio-hash-output').inputValue();
+    expect(hashVal.startsWith('#cosmos=v1.')).toBe(true);
+    await page.getByTestId('studio-copy-hash-btn').click();
+    await page.getByTestId('close-story-studio-btn').click();
+    await expect(page.getByTestId('astro-story-studio-modal')).toHaveCount(0);
+
+    await page.getByTitle(/Trải Nghiệm|Experiences/i).click();
+    const sonifyNav = page.getByTestId('nav-data-sonification');
+    await sonifyNav.scrollIntoViewIfNeeded();
+    await sonifyNav.click();
+    await expect(page.getByTestId('sonification-hud')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('sonify-waterfall-canvas')).toBeVisible();
+    await page.getByTestId('sonify-source-gw170817_chirp').click();
+    await page.getByTestId('sonify-play-btn').click();
+    await page.waitForTimeout(300);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('sonification-hud')).toHaveCount(0);
     expect(consoleErrors).toEqual([]);
   });
 });

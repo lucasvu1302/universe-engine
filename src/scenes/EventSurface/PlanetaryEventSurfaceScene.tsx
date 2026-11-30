@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import { AssetManager } from '@/engine/assets/AssetManager';
 import {
   evaluateEventBurstMultiplier,
@@ -8,6 +9,8 @@ import {
   getSurfaceStageConfig,
   type EventSurfaceBiome,
   type PlanetaryEventArchetype,
+  type PlanetarySurfaceEvent,
+  type SurfaceStageConfig,
 } from '@/data/planetaryEventsData';
 import { useAppStore } from '@/stores/useAppStore';
 import eventSurfaceTerrainVert from '@/shaders/phenomena/eventSurfaceTerrain.vert.glsl';
@@ -15,8 +18,6 @@ import eventSurfaceTerrainFrag from '@/shaders/phenomena/eventSurfaceTerrain.fra
 import eventSurfaceSkyFrag from '@/shaders/phenomena/eventSurfaceSky.frag.glsl';
 import auroraCurtainVert from '@/shaders/cosmic/auroraCurtain.vert.glsl';
 import planetaryAuroraFrag from '@/shaders/phenomena/planetaryAurora.frag.glsl';
-
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 
 const BIOME_TO_INDEX: Record<EventSurfaceBiome, number> = {
   volcanic_lava: 0.0,
@@ -69,6 +70,557 @@ export const EVENT_SURFACE_ARCHETYPE_STAGE: Record<
   ring_spokes: { layerKind: 'ring_rain', particleCount: 260, cameraShakeScale: 0.16 },
   solar_flare_loop: { layerKind: 'solar_arches', particleCount: 340, cameraShakeScale: 0.40 },
 };
+
+// ===================== P68: NAMED LANDING SITE PRESETS =====================
+
+export const NAMED_LANDING_SITE_IDS = [
+  'jezero',
+  'valles_marineris',
+  'olympus_mons',
+  'korolev',
+  'apollo11',
+  'shackleton',
+  'tycho',
+  'kraken_mare',
+  'huygens',
+  'occator',
+  'conamara_chaos',
+] as const;
+
+export type NamedLandingSiteId = (typeof NAMED_LANDING_SITE_IDS)[number];
+
+export interface LandingSiteConfig {
+  id: NamedLandingSiteId;
+  bodyId: string;
+  landmarkId: string;
+  nameVi: string;
+  nameEn: string;
+  latDeg: number;
+  lonDeg: number;
+  elevationKm: number;
+  fallbackEventId: string;
+  surfaceBiome: EventSurfaceBiome;
+  stageOverride?: Partial<SurfaceStageConfig>;
+  summaryVi: string;
+  summaryEn: string;
+}
+
+export const NAMED_LANDING_SITES: Record<NamedLandingSiteId, LandingSiteConfig> = {
+  jezero: {
+    id: 'jezero',
+    bodyId: 'mars',
+    landmarkId: 'mars_jezero_crater',
+    nameVi: 'Châu thổ Hố Jezero (Perseverance)',
+    nameEn: 'Jezero Crater Delta (Perseverance)',
+    latDeg: 18.44,
+    lonDeg: 77.45,
+    elevationKm: -2.5,
+    fallbackEventId: 'mars_jezero_dust_devils',
+    surfaceBiome: 'dust_impact_desert',
+    summaryVi: 'Đáy hồ cổ 3,5 tỷ năm tuổi với quạt trầm tích châu thổ sông và gió xoáy bụi.',
+    summaryEn: 'Ancient 3.5 Ga paleolake river delta explored by Perseverance and Ingenuity.',
+  },
+  valles_marineris: {
+    id: 'valles_marineris',
+    bodyId: 'mars',
+    landmarkId: 'mars_valles_marineris',
+    nameVi: 'Đáy vực Valles Marineris',
+    nameEn: 'Valles Marineris Floor',
+    latDeg: -13.9,
+    lonDeg: -59.2,
+    elevationKm: -7.0,
+    fallbackEventId: 'mars_valles_ice_clouds',
+    surfaceBiome: 'dust_impact_desert',
+    stageOverride: {
+      skyZenith: '#1e1b2e',
+      skyHorizon: '#b45309',
+      skyGlow: '#93c5fd',
+      groundPrimary: '#7c2d12',
+      groundSecondary: '#3b0f06',
+    },
+    summaryVi: 'Hẻm núi sâu 7 km phủ sương băng ban mai dưới vách đá trầm tích khổng lồ.',
+    summaryEn: '7 km deep tectonic rift canyon veiled in morning water-ice valley mist.',
+  },
+  olympus_mons: {
+    id: 'olympus_mons',
+    bodyId: 'mars',
+    landmarkId: 'mars_olympus_mons',
+    nameVi: 'Đỉnh miệng núi lửa Olympus Mons (+21,9 km)',
+    nameEn: 'Olympus Mons Caldera (+21.9 km)',
+    latDeg: 18.65,
+    lonDeg: -133.8,
+    elevationKm: 21.9,
+    fallbackEventId: 'mars_global_dust_storm',
+    surfaceBiome: 'dust_impact_desert',
+    stageOverride: {
+      skyZenith: '#090d1a',
+      skyHorizon: '#7c2d12',
+      skyGlow: '#fdba74',
+      starfieldOpacity: 0.78,
+    },
+    summaryVi: 'Vươn cao vượt tầng bụi Sao Hỏa với bầu trời đen sao giữa ban ngày.',
+    summaryEn: 'Towering above the dust layer into near-space dark sky at 21.9 km altitude.',
+  },
+  korolev: {
+    id: 'korolev',
+    bodyId: 'mars',
+    landmarkId: 'mars_korolev_crater',
+    nameVi: 'Hồ băng vĩnh cửu Korolev',
+    nameEn: 'Korolev Ice Crater',
+    latDeg: 72.77,
+    lonDeg: -164.46,
+    elevationKm: -3.5,
+    fallbackEventId: 'mars_valles_ice_clouds',
+    surfaceBiome: 'cryo_ice_geyser',
+    stageOverride: {
+      skyZenith: '#0f172a',
+      skyHorizon: '#94a3b8',
+      skyGlow: '#e0f2fe',
+      groundPrimary: '#e2e8f0',
+      groundSecondary: '#7c2d12',
+      groundAccent: '#bae6fd',
+      fogColor: '#334155',
+    },
+    summaryVi: 'Khối băng nước vĩnh cửu dày 1,8 km nằm gọn trong lòng hố cực Bắc.',
+    summaryEn: 'Permanent 1.8 km thick water-ice dome filling an 82 km northern crater.',
+  },
+  apollo11: {
+    id: 'apollo11',
+    bodyId: 'moon',
+    landmarkId: 'moon_apollo_11',
+    nameVi: 'Biển Tĩnh Lặng — Apollo 11',
+    nameEn: 'Tranquility Base (Apollo 11)',
+    latDeg: 0.674,
+    lonDeg: 23.473,
+    elevationKm: -1.9,
+    fallbackEventId: 'moon_electrostatic_dust',
+    surfaceBiome: 'dust_impact_desert',
+    summaryVi: 'Đồng bằng bazan xám mịn nơi nhân loại lần đầu đặt chân lên Mặt Trăng.',
+    summaryEn: 'Smooth dark basalt mare plain where Apollo 11 landed on July 20, 1969.',
+  },
+  shackleton: {
+    id: 'shackleton',
+    bodyId: 'moon',
+    landmarkId: 'moon_shackleton',
+    nameVi: 'Vành hố Cực Nam Shackleton',
+    nameEn: 'Shackleton Crater Rim',
+    latDeg: -89.67,
+    lonDeg: 129.78,
+    elevationKm: -4.2,
+    fallbackEventId: 'moon_electrostatic_dust',
+    surfaceBiome: 'cryo_ice_geyser',
+    stageOverride: {
+      skyZenith: '#02040a',
+      skyHorizon: '#0f172a',
+      skyGlow: '#e2e8f0',
+      groundPrimary: '#94a3b8',
+      groundSecondary: '#1e293b',
+      groundAccent: '#f8fafc',
+      starfieldOpacity: 0.98,
+    },
+    summaryVi: 'Vành hố ngập nắng vĩnh cửu nhìn xuống đáy tối vĩnh viễn giàu băng nước.',
+    summaryEn: 'Nearly perpetually sunlit south-polar rim overlooking cryogenic ice traps.',
+  },
+  tycho: {
+    id: 'tycho',
+    bodyId: 'moon',
+    landmarkId: 'moon_tycho',
+    nameVi: 'Đỉnh trung tâm Hố Tycho',
+    nameEn: 'Tycho Central Peak',
+    latDeg: -43.31,
+    lonDeg: -11.36,
+    elevationKm: -2.3,
+    fallbackEventId: 'moon_impact_flashes',
+    surfaceBiome: 'dust_impact_desert',
+    summaryVi: 'Ngọn núi hồi chấn cao 2 km giữa lòng hố va chạm trẻ đầy thủy tinh nóng chảy.',
+    summaryEn: '2 km central rebound massif rising above impact-melt pools in Tycho.',
+  },
+  kraken_mare: {
+    id: 'kraken_mare',
+    bodyId: 'titan',
+    landmarkId: 'titan_kraken_mare',
+    nameVi: 'Bờ biển Metan Kraken Mare',
+    nameEn: 'Kraken Mare Shoreline',
+    latDeg: 68.0,
+    lonDeg: 50.0,
+    elevationKm: -0.5,
+    fallbackEventId: 'titan_methane_monsoon',
+    surfaceBiome: 'cryo_ice_geyser',
+    stageOverride: {
+      skyZenith: '#3b1c06',
+      skyHorizon: '#d97706',
+      skyGlow: '#fcd34d',
+      groundPrimary: '#1e293b',
+      groundSecondary: '#451a03',
+      groundAccent: '#f59e0b',
+      fogColor: '#5c2c0a',
+    },
+    summaryVi: 'Mặt biển hydrocarbon lỏng êm đềm phản chiếu ánh vàng Thổ Tinh qua màn sương cam.',
+    summaryEn: 'Mirror-calm liquid methane-ethane sea under golden tholin haze.',
+  },
+  huygens: {
+    id: 'huygens',
+    bodyId: 'titan',
+    landmarkId: 'titan_huygens',
+    nameVi: 'Bãi sỏi băng Huygens (Adiri)',
+    nameEn: 'Huygens Landing Site (Adiri)',
+    latDeg: -10.2,
+    lonDeg: 167.6,
+    elevationKm: -0.3,
+    fallbackEventId: 'titan_methane_monsoon',
+    surfaceBiome: 'dust_impact_desert',
+    stageOverride: {
+      skyZenith: '#3b1c06',
+      skyHorizon: '#d97706',
+      skyGlow: '#fcd34d',
+      groundPrimary: '#92400e',
+      groundSecondary: '#451a03',
+      groundAccent: '#fbbf24',
+      fogColor: '#5c2c0a',
+    },
+    summaryVi: 'Lòng sông khô phủ cuội băng nước ngâm metan nơi tàu Huygens đáp xuống năm 2005.',
+    summaryEn: 'Rounded water-ice cobble floodplain where ESA’s Huygens landed in 2005.',
+  },
+  occator: {
+    id: 'occator',
+    bodyId: 'dwarf_ceres',
+    landmarkId: 'ceres_occator',
+    nameVi: 'Vòm muối Cerealia Facula (Occator)',
+    nameEn: 'Occator Crater (Cerealia Facula)',
+    latDeg: 19.8,
+    lonDeg: -120.7,
+    elevationKm: -4.0,
+    fallbackEventId: 'moon_impact_flashes',
+    surfaceBiome: 'cryo_ice_geyser',
+    stageOverride: {
+      bodyId: 'dwarf_ceres',
+      skyZenith: '#02040a',
+      skyHorizon: '#1e293b',
+      skyGlow: '#cbd5e1',
+      groundPrimary: '#f8fafc',
+      groundSecondary: '#334155',
+      groundAccent: '#67e8f9',
+      fogColor: '#090d18',
+      gravityLabel: '0.28 m/s²',
+      horizonBodyId: null,
+      horizonHasRings: false,
+      horizonScale: 18,
+      starfieldOpacity: 0.98,
+    },
+    summaryVi: 'Vòm muối natri cacbonat trắng rực kết tinh từ hồ nước mặn ngầm dưới Ceres.',
+    summaryEn: 'Bright sodium-carbonate evaporite domes erupted from Ceres’s brine reservoir.',
+  },
+  conamara_chaos: {
+    id: 'conamara_chaos',
+    bodyId: 'europa',
+    landmarkId: 'europa_conamara_chaos',
+    nameVi: 'Vùng băng trôi Conamara Chaos',
+    nameEn: 'Conamara Chaos Ice Rafts',
+    latDeg: 9.7,
+    lonDeg: 87.3,
+    elevationKm: -0.2,
+    fallbackEventId: 'europa_tidal_cracks',
+    surfaceBiome: 'cryo_ice_geyser',
+    summaryVi: 'Những tảng băng khổng lồ tách rời và đóng băng lại phía trên đại dương ngầm Europa.',
+    summaryEn: 'Disrupted ice-raft mosaic lying over Europa’s warm subsurface ocean.',
+  },
+};
+
+export function getLandingSiteConfig(
+  siteId: string | null | undefined
+): LandingSiteConfig | null {
+  if (!siteId) return null;
+  return (NAMED_LANDING_SITES as Record<string, LandingSiteConfig>)[siteId] ?? null;
+}
+
+// ===================== P69: CLOUD-DECK AEROSTAT / ATMOSPHERIC PROBE =====================
+
+export interface CloudDeckAerostatConfig {
+  bodyId: 'venus' | 'jupiter' | 'saturn' | 'uranus' | 'neptune';
+  altitudeKm: number;
+  pressureBar: number;
+  temperatureC: number;
+  windSpeedKmh: number;
+  hasLightning: boolean;
+  hasOverheadRings: boolean;
+  cloudDeckColor: string;
+  lowerDeckColor: string;
+  lightningColor: string;
+  probeNameVi: string;
+  probeNameEn: string;
+  cloudComposition: string;
+}
+
+export const CLOUD_DECK_AEROSTAT_CONFIGS: Record<
+  CloudDeckAerostatConfig['bodyId'],
+  CloudDeckAerostatConfig
+> = {
+  venus: {
+    bodyId: 'venus',
+    altitudeKm: 54,
+    pressureBar: 0.55,
+    temperatureC: 27,
+    windSpeedKmh: 360,
+    hasLightning: true,
+    hasOverheadRings: false,
+    cloudDeckColor: '#f59e0b',
+    lowerDeckColor: '#78350f',
+    lightningColor: '#fde047',
+    probeNameVi: 'Khí cầu tầng mây Sao Kim (54 km · 0,55 bar)',
+    probeNameEn: 'Venus Cloud-Deck Aerostat (54 km · 0.55 bar)',
+    cloudComposition: 'H₂SO₄ / H₂O aerosol deck',
+  },
+  jupiter: {
+    bodyId: 'jupiter',
+    altitudeKm: -42,
+    pressureBar: 2.5,
+    temperatureC: -20,
+    windSpeedKmh: 540,
+    hasLightning: true,
+    hasOverheadRings: false,
+    cloudDeckColor: '#d97706',
+    lowerDeckColor: '#7c2d12',
+    lightningColor: '#38bdf8',
+    probeNameVi: 'Khoang thả Galileo tầng mây Mộc Tinh (2,5 bar)',
+    probeNameEn: 'Jovian Galileo Probe Deck (2.5 bar)',
+    cloudComposition: 'NH₃ / NH₄SH convective storm deck',
+  },
+  saturn: {
+    bodyId: 'saturn',
+    altitudeKm: -35,
+    pressureBar: 1.8,
+    temperatureC: -75,
+    windSpeedKmh: 1650,
+    hasLightning: true,
+    hasOverheadRings: true,
+    cloudDeckColor: '#eab308',
+    lowerDeckColor: '#713f12',
+    lightningColor: '#bae6fd',
+    probeNameVi: 'Khí cầu tầng mây Sao Thổ dưới vành đai (1,8 bar)',
+    probeNameEn: 'Saturn Cloud-Deck Aerostat & Ring Sky (1.8 bar)',
+    cloudComposition: 'NH₃ / NH₄SH golden convective deck',
+  },
+  uranus: {
+    bodyId: 'uranus',
+    altitudeKm: -55,
+    pressureBar: 3.2,
+    temperatureC: -165,
+    windSpeedKmh: 850,
+    hasLightning: true,
+    hasOverheadRings: true,
+    cloudDeckColor: '#06b6d4',
+    lowerDeckColor: '#164e63',
+    lightningColor: '#67e8f9',
+    probeNameVi: 'Khoang lặn tầng băng mây Thiên Vương (3,2 bar)',
+    probeNameEn: 'Uranus Methane-H₂S Cloud-Deck Probe (3.2 bar)',
+    cloudComposition: 'CH₄ / H₂S cyan ice-cloud deck',
+  },
+  neptune: {
+    bodyId: 'neptune',
+    altitudeKm: -62,
+    pressureBar: 4.1,
+    temperatureC: -155,
+    windSpeedKmh: 2100,
+    hasLightning: true,
+    hasOverheadRings: true,
+    cloudDeckColor: '#2563eb',
+    lowerDeckColor: '#1e3a8a',
+    lightningColor: '#93c5fd',
+    probeNameVi: 'Khoang khí quyển siêu thanh Hải Vương (4,1 bar)',
+    probeNameEn: 'Neptune Supersonic Cloud-Deck Probe (4.1 bar)',
+    cloudComposition: 'CH₄ / H₂S azure storm deck',
+  },
+};
+
+export function getCloudDeckAerostatConfig(
+  bodyId: string | null | undefined
+): CloudDeckAerostatConfig | null {
+  if (!bodyId) return null;
+  return (
+    (CLOUD_DECK_AEROSTAT_CONFIGS as Record<string, CloudDeckAerostatConfig>)[bodyId] ?? null
+  );
+}
+
+// ===================== P70: TRUE APPARENT PARENT-PLANET & SUN SKYBOX =====================
+
+export interface ParentPlanetSkyMetrics {
+  moonId: string;
+  parentId: string;
+  parentRadiusKm: number;
+  orbitalDistanceKm: number;
+  angularDiameterDeg: number;
+  sunAngularDiameterDeg: number;
+  hasRings: boolean;
+  isTidallyLocked: boolean;
+  horizonMeshScale: number;
+}
+
+interface RawMoonSkySpec {
+  parentId: string;
+  parentRadiusKm: number;
+  orbitalDistanceKm: number;
+  heliocentricAu: number;
+  hasRings: boolean;
+  isTidallyLocked: boolean;
+}
+
+const SOLAR_RADIUS_KM = 696_340;
+const AU_KM = 149_597_870.7;
+
+const MOON_SKY_SPECS: Record<string, RawMoonSkySpec> = {
+  moon: {
+    parentId: 'earth',
+    parentRadiusKm: 6_371,
+    orbitalDistanceKm: 384_400,
+    heliocentricAu: 1.0,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  phobos: {
+    parentId: 'mars',
+    parentRadiusKm: 3_389.5,
+    orbitalDistanceKm: 9_376,
+    heliocentricAu: 1.524,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  deimos: {
+    parentId: 'mars',
+    parentRadiusKm: 3_389.5,
+    orbitalDistanceKm: 23_463,
+    heliocentricAu: 1.524,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  io: {
+    parentId: 'jupiter',
+    parentRadiusKm: 71_492,
+    orbitalDistanceKm: 421_700,
+    heliocentricAu: 5.204,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  europa: {
+    parentId: 'jupiter',
+    parentRadiusKm: 71_492,
+    orbitalDistanceKm: 671_034,
+    heliocentricAu: 5.204,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  ganymede: {
+    parentId: 'jupiter',
+    parentRadiusKm: 71_492,
+    orbitalDistanceKm: 1_070_412,
+    heliocentricAu: 5.204,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  callisto: {
+    parentId: 'jupiter',
+    parentRadiusKm: 71_492,
+    orbitalDistanceKm: 1_882_709,
+    heliocentricAu: 5.204,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  mimas: {
+    parentId: 'saturn',
+    parentRadiusKm: 58_232,
+    orbitalDistanceKm: 185_539,
+    heliocentricAu: 9.582,
+    hasRings: true,
+    isTidallyLocked: true,
+  },
+  enceladus: {
+    parentId: 'saturn',
+    parentRadiusKm: 58_232,
+    orbitalDistanceKm: 238_020,
+    heliocentricAu: 9.582,
+    hasRings: true,
+    isTidallyLocked: true,
+  },
+  tethys: {
+    parentId: 'saturn',
+    parentRadiusKm: 58_232,
+    orbitalDistanceKm: 294_619,
+    heliocentricAu: 9.582,
+    hasRings: true,
+    isTidallyLocked: true,
+  },
+  titan: {
+    parentId: 'saturn',
+    parentRadiusKm: 58_232,
+    orbitalDistanceKm: 1_221_870,
+    heliocentricAu: 9.582,
+    hasRings: true,
+    isTidallyLocked: true,
+  },
+  miranda: {
+    parentId: 'uranus',
+    parentRadiusKm: 25_362,
+    orbitalDistanceKm: 129_390,
+    heliocentricAu: 19.22,
+    hasRings: true,
+    isTidallyLocked: true,
+  },
+  triton: {
+    parentId: 'neptune',
+    parentRadiusKm: 24_622,
+    orbitalDistanceKm: 354_759,
+    heliocentricAu: 30.05,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+  charon: {
+    parentId: 'dwarf_pluto',
+    parentRadiusKm: 1_188.3,
+    orbitalDistanceKm: 19_591,
+    heliocentricAu: 39.48,
+    hasRings: false,
+    isTidallyLocked: true,
+  },
+};
+
+export function getParentPlanetSkyMetrics(
+  moonId: string | null | undefined,
+  parentIdOverride?: string
+): ParentPlanetSkyMetrics | null {
+  if (!moonId) return null;
+  const spec = MOON_SKY_SPECS[moonId];
+  if (!spec) return null;
+  if (parentIdOverride && parentIdOverride !== spec.parentId) return null;
+
+  const ratio = Math.min(0.999, spec.parentRadiusKm / spec.orbitalDistanceKm);
+  const angularDiameterDeg = 2 * THREE.MathUtils.radToDeg(Math.asin(ratio));
+  const sunAngularDiameterDeg =
+    2 * THREE.MathUtils.radToDeg(Math.atan(SOLAR_RADIUS_KM / (spec.heliocentricAu * AU_KM)));
+
+  // Skybox planet sits ~225u away; project apparent angular radius onto sky sphere
+  const horizonMeshScale = Math.max(
+    14,
+    225 * Math.tan(THREE.MathUtils.degToRad(angularDiameterDeg * 0.5))
+  );
+
+  return {
+    moonId,
+    parentId: spec.parentId,
+    parentRadiusKm: spec.parentRadiusKm,
+    orbitalDistanceKm: spec.orbitalDistanceKm,
+    angularDiameterDeg,
+    sunAngularDiameterDeg,
+    hasRings: spec.hasRings,
+    isTidallyLocked: spec.isTidallyLocked,
+    horizonMeshScale,
+  };
+}
+
+export function computeParentPlanetSkyAngularDeg(
+  moonId: string,
+  parentId?: string
+): number {
+  return getParentPlanetSkyMetrics(moonId, parentId)?.angularDiameterDeg ?? 0;
+}
 
 const SKY_DOME_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -879,12 +1431,231 @@ function buildSolarArchGeometries(): THREE.BufferGeometry[] {
   });
 }
 
-export const PlanetaryEventSurfaceScene: React.FC = () => {
+export interface PlanetaryEventSurfaceSceneProps {
+  landingSiteId?: string | null;
+  aerostatBodyId?: string | null;
+  aerostatMode?: boolean;
+  moonSkyBodyId?: string | null;
+}
+
+const AEROSTAT_FALLBACK_EVENT_BY_BODY: Record<string, string> = {
+  venus: 'venus_acid_lightning',
+  jupiter: 'jupiter_ammonia_superbolts',
+  saturn: 'saturn_dragon_storm',
+  uranus: 'uranus_methane_storms',
+  neptune: 'neptune_supersonic_storm',
+};
+
+export interface EffectiveEventSurfaceSelection {
+  landingSiteId: string | null;
+  aerostatBodyId: string | null;
+  aerostatMode: boolean;
+}
+
+export interface EventSurfaceDomMeta {
+  mode: string;
+  body: string;
+  label: string;
+}
+
+/**
+ * Resolves explicit props with Zustand store fallbacks so mounting
+ * `<PlanetaryEventSurfaceScene />` without props still activates store-selected
+ * named landing sites or cloud-deck aerostats.
+ */
+export function resolveEventSurfaceSelection(
+  props: Pick<PlanetaryEventSurfaceSceneProps, 'landingSiteId' | 'aerostatBodyId' | 'aerostatMode'>,
+  storeState: { selectedLandingSiteId: string | null; aerostatBodyId: string | null }
+): EffectiveEventSurfaceSelection {
+  const effectiveLandingSiteId = props.landingSiteId ?? storeState.selectedLandingSiteId ?? null;
+  const effectiveAerostatBodyId = props.aerostatBodyId ?? storeState.aerostatBodyId ?? null;
+  const effectiveAerostatMode = props.aerostatMode ?? Boolean(effectiveAerostatBodyId);
+  return {
+    landingSiteId: effectiveLandingSiteId,
+    aerostatBodyId: effectiveAerostatBodyId,
+    aerostatMode: effectiveAerostatMode,
+  };
+}
+
+/**
+ * Builds deterministic DOM `data-event-surface-*` metadata for `<main>` so E2E and
+ * accessibility checks can observe the active landing site, aerostat, or event stage.
+ */
+export function resolveEventSurfaceDomMeta(params: {
+  resolvedBodyId?: string | null;
+  landingSite?: LandingSiteConfig | null;
+  aerostatConfig?: CloudDeckAerostatConfig | null;
+  aerostatMode?: boolean;
+  activeEventSurfaceId?: string | null;
+  ev?: PlanetarySurfaceEvent | null;
+}): EventSurfaceDomMeta {
+  const {
+    resolvedBodyId,
+    landingSite,
+    aerostatConfig,
+    aerostatMode,
+    activeEventSurfaceId,
+    ev,
+  } = params;
+  if (aerostatMode && aerostatConfig) {
+    return {
+      mode: `aerostat:${aerostatConfig.bodyId}`,
+      body: aerostatConfig.bodyId,
+      label: aerostatConfig.probeNameEn,
+    };
+  }
+  if (landingSite) {
+    return {
+      mode: `landing:${landingSite.id}`,
+      body: landingSite.bodyId,
+      label: landingSite.nameEn,
+    };
+  }
+  return {
+    mode: `event:${activeEventSurfaceId ?? ''}`,
+    body: resolvedBodyId ?? ev?.bodyId ?? '',
+    label: ev?.titleEn ?? '',
+  };
+}
+
+/**
+ * StrictMode-safe cleanup: clears `selectedLandingSiteId` and `aerostatBodyId` only when
+ * `activeEventSurfaceId` has exited (`null` or `'none'`).
+ */
+export function cleanupExitedEventSurfaceSelections(): boolean {
+  const state = useAppStore.getState();
+  const id = state.activeEventSurfaceId as string | null;
+  if (id === null || id === 'none') {
+    state.setSelectedLandingSiteId(null);
+    state.setAerostatBodyId(null);
+    return true;
+  }
+  return false;
+}
+
+export const PlanetaryEventSurfaceScene: React.FC<PlanetaryEventSurfaceSceneProps> = ({
+  landingSiteId = null,
+  aerostatBodyId = null,
+  aerostatMode,
+  moonSkyBodyId = null,
+} = {}) => {
   const activeEventSurfaceId = useAppStore((s) => s.activeEventSurfaceId);
+  const storeLandingSiteId = useAppStore((s) => s.selectedLandingSiteId);
+  const storeAerostatBodyId = useAppStore((s) => s.aerostatBodyId);
   const { scene } = useThree();
 
-  const ev = useMemo(() => getPlanetaryEventById(activeEventSurfaceId), [activeEventSurfaceId]);
-  const stageCfg = useMemo(() => getSurfaceStageConfig(ev?.bodyId), [ev?.bodyId]);
+  const {
+    landingSiteId: effectiveLandingSiteId,
+    aerostatBodyId: effectiveAerostatBodyId,
+    aerostatMode: effectiveAerostatMode,
+  } = resolveEventSurfaceSelection(
+    { landingSiteId, aerostatBodyId, aerostatMode },
+    { selectedLandingSiteId: storeLandingSiteId, aerostatBodyId: storeAerostatBodyId }
+  );
+
+  const landingSite = useMemo(
+    () => getLandingSiteConfig(effectiveLandingSiteId),
+    [effectiveLandingSiteId]
+  );
+
+  const ev = useMemo<PlanetarySurfaceEvent | undefined>(() => {
+    const direct = getPlanetaryEventById(activeEventSurfaceId);
+    if (landingSite && !effectiveAerostatBodyId) {
+      const base = getPlanetaryEventById(landingSite.fallbackEventId) ?? direct;
+      if (!base) return undefined;
+      return {
+        ...base,
+        id: `landing_${landingSite.id}`,
+        bodyId: landingSite.bodyId,
+        latDeg: landingSite.latDeg,
+        lonDeg: landingSite.lonDeg,
+        surfaceBiome: landingSite.surfaceBiome,
+        titleVi: landingSite.nameVi,
+        titleEn: landingSite.nameEn,
+        summaryVi: landingSite.summaryVi,
+        summaryEn: landingSite.summaryEn,
+      };
+    }
+    if (effectiveAerostatBodyId && (!direct || direct.bodyId !== effectiveAerostatBodyId)) {
+      const aeroFallback = getPlanetaryEventById(
+        AEROSTAT_FALLBACK_EVENT_BY_BODY[effectiveAerostatBodyId]
+      );
+      if (aeroFallback) return aeroFallback;
+    }
+    if (landingSite) {
+      const base = getPlanetaryEventById(landingSite.fallbackEventId) ?? direct;
+      if (!base) return undefined;
+      return {
+        ...base,
+        id: `landing_${landingSite.id}`,
+        bodyId: landingSite.bodyId,
+        latDeg: landingSite.latDeg,
+        lonDeg: landingSite.lonDeg,
+        surfaceBiome: landingSite.surfaceBiome,
+        titleVi: landingSite.nameVi,
+        titleEn: landingSite.nameEn,
+        summaryVi: landingSite.summaryVi,
+        summaryEn: landingSite.summaryEn,
+      };
+    }
+    return direct;
+  }, [activeEventSurfaceId, landingSite, effectiveAerostatBodyId]);
+
+  const resolvedBodyId =
+    moonSkyBodyId ??
+    (effectiveAerostatMode && effectiveAerostatBodyId
+      ? effectiveAerostatBodyId
+      : landingSite?.bodyId ?? effectiveAerostatBodyId ?? ev?.bodyId);
+  const moonSkyMetrics = useMemo(
+    () => getParentPlanetSkyMetrics(moonSkyBodyId ?? resolvedBodyId),
+    [moonSkyBodyId, resolvedBodyId]
+  );
+
+  const aerostatConfig = useMemo(() => {
+    if (aerostatMode === false) return null;
+    if (effectiveAerostatBodyId) return getCloudDeckAerostatConfig(effectiveAerostatBodyId);
+    if (effectiveAerostatMode && resolvedBodyId) {
+      return getCloudDeckAerostatConfig(resolvedBodyId);
+    }
+    if (
+      !landingSite &&
+      ev &&
+      (ev.surfaceBiome === 'gas_giant_clouds' ||
+        (ev.bodyId === 'venus' && ev.archetype !== 'volcanic_plume'))
+    ) {
+      return getCloudDeckAerostatConfig(ev.bodyId);
+    }
+    return null;
+  }, [
+    aerostatMode,
+    effectiveAerostatBodyId,
+    effectiveAerostatMode,
+    resolvedBodyId,
+    landingSite,
+    ev,
+  ]);
+
+  const stageCfg = useMemo<SurfaceStageConfig>(() => {
+    const base = getSurfaceStageConfig(resolvedBodyId);
+    let merged: SurfaceStageConfig = landingSite?.stageOverride
+      ? { ...base, ...landingSite.stageOverride, bodyId: landingSite.bodyId }
+      : base;
+    if (moonSkyMetrics) {
+      merged = {
+        ...merged,
+        horizonBodyId: moonSkyMetrics.parentId,
+        horizonHasRings: moonSkyMetrics.hasRings,
+        horizonScale: moonSkyMetrics.horizonMeshScale,
+      };
+    } else if (aerostatConfig?.hasOverheadRings) {
+      merged = {
+        ...merged,
+        horizonHasRings: true,
+      };
+    }
+    return merged;
+  }, [resolvedBodyId, landingSite, moonSkyMetrics, aerostatConfig]);
+
   const archetypeSpec = useMemo(
     () => (ev ? EVENT_SURFACE_ARCHETYPE_STAGE[ev.archetype] : null),
     [ev]
@@ -926,6 +1697,43 @@ export const PlanetaryEventSurfaceScene: React.FC = () => {
       scene.fog = prevFog;
     };
   }, [scene, ev, stageCfg.fogColor]);
+
+  // Publish active event/landing/aerostat metadata on <main> for E2E & accessibility observability
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const mainEl = document.querySelector('main');
+    if (!mainEl) return;
+    const meta = resolveEventSurfaceDomMeta({
+      resolvedBodyId,
+      landingSite,
+      aerostatConfig,
+      aerostatMode: effectiveAerostatMode,
+      activeEventSurfaceId,
+      ev,
+    });
+    mainEl.setAttribute('data-event-surface-mode', meta.mode);
+    mainEl.setAttribute('data-event-surface-body', meta.body);
+    mainEl.setAttribute('data-event-surface-label', meta.label);
+    return () => {
+      mainEl.removeAttribute('data-event-surface-mode');
+      mainEl.removeAttribute('data-event-surface-body');
+      mainEl.removeAttribute('data-event-surface-label');
+    };
+  }, [
+    resolvedBodyId,
+    landingSite,
+    aerostatConfig,
+    effectiveAerostatMode,
+    activeEventSurfaceId,
+    ev,
+  ]);
+
+  // StrictMode-safe unmount cleanup: clears landing/aerostat state once EventSurface actually exits
+  useEffect(() => {
+    return () => {
+      cleanupExitedEventSurfaceSelections();
+    };
+  }, []);
 
   // Deep-atmosphere & polar-night sun discipline (U4): hide blazing sun in deep storm decks, polar auroras & ice giants
   const showHorizonSun = useMemo(() => {
@@ -1619,10 +2427,18 @@ export const PlanetaryEventSurfaceScene: React.FC = () => {
       {/* 1. 360-Degree Procedural Atmospheric Sky Dome */}
       <mesh geometry={gpu.skyGeo} material={gpu.skyMat} raycast={NOOP_RAYCAST} />
 
-      {/* 2. Colossal Horizon Parent Planet / Planetary Ring Arch / Gated Atmospheric Sun Halo */}
+        {/* 2. Colossal Horizon Parent Planet / Planetary Ring Arch / Gated Atmospheric Sun Halo */}
       {stageCfg.horizonBodyId && horizonBodyTexture ? (
         <group position={[18, 46, -225]} rotation={[0.14, 0.35, -0.18]}>
-          <mesh geometry={unitSphere} scale={stageCfg.horizonScale * 1.45} raycast={NOOP_RAYCAST}>
+          <mesh
+            geometry={unitSphere}
+            scale={
+              moonSkyMetrics
+                ? moonSkyMetrics.horizonMeshScale
+                : stageCfg.horizonScale * 1.45
+            }
+            raycast={NOOP_RAYCAST}
+          >
             <meshStandardMaterial
               map={horizonBodyTexture}
               roughness={0.86}
@@ -1632,7 +2448,11 @@ export const PlanetaryEventSurfaceScene: React.FC = () => {
           </mesh>
           <mesh
             geometry={unitSphere}
-            scale={stageCfg.horizonScale * 1.50}
+            scale={
+              moonSkyMetrics
+                ? moonSkyMetrics.horizonMeshScale * 1.035
+                : stageCfg.horizonScale * 1.50
+            }
             material={gpu.haloMat}
             raycast={NOOP_RAYCAST}
           />
@@ -1661,6 +2481,44 @@ export const PlanetaryEventSurfaceScene: React.FC = () => {
               scale={2.4}
               raycast={NOOP_RAYCAST}
             />
+          )}
+        </group>
+      )}
+
+      {/* 2b. P69 Cloud-Deck Aerostat Probe & Convective Deep-Cloud Layers (Venus 54 km & 4 Giant Worlds) */}
+      {aerostatConfig && (
+        <group name={`aerostat-cloud-deck-${aerostatConfig.bodyId}`}>
+          <mesh position={[0, 38, -78]} rotation={[Math.PI * 0.46, 0, 0]} raycast={NOOP_RAYCAST}>
+            <planeGeometry args={[320, 220]} />
+            <meshBasicMaterial
+              color={aerostatConfig.cloudDeckColor}
+              transparent
+              opacity={0.18}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          <mesh position={[0, -1.2, -45]} rotation={[-Math.PI * 0.49, 0, 0]} raycast={NOOP_RAYCAST}>
+            <planeGeometry args={[320, 220]} />
+            <meshBasicMaterial
+              color={aerostatConfig.lowerDeckColor}
+              transparent
+              opacity={0.28}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          {aerostatConfig.bodyId === 'venus' && (
+            <group position={[8.5, 9.2, -16]} name="venus-aerostat-balloon">
+              <mesh raycast={NOOP_RAYCAST}>
+                <sphereGeometry args={[1.4, 24, 18]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.38} metalness={0.22} />
+              </mesh>
+              <mesh position={[0, -2.1, 0]} raycast={NOOP_RAYCAST}>
+                <cylinderGeometry args={[0.28, 0.35, 0.55, 12]} />
+                <meshStandardMaterial color="#94a3b8" roughness={0.35} metalness={0.78} />
+              </mesh>
+            </group>
           )}
         </group>
       )}

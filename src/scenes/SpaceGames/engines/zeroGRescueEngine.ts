@@ -1,5 +1,6 @@
 import type { GameRank } from '@/stores/useAppStore';
 import { createGameChannel } from '@/scenes/SpaceGames/shared/gameRuntimeBus';
+import type { CosmicTalentBonuses } from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
 
 export interface ReactorCore {
   id: number;
@@ -20,6 +21,7 @@ export interface OrbitalParasite {
   hp: number;
   maxHp: number;
   targetCoreIndex: number;
+  hitFlash?: number;
 }
 
 export interface PulseBolt {
@@ -41,10 +43,26 @@ export interface RescueStepEvents {
   hit: boolean;
   victory: boolean;
   failed: boolean;
+  hitPoints: Array<{ x: number; y: number; z: number }>;
+  killPoints: Array<{ x: number; y: number; z: number }>;
+}
+
+export type ZeroGHazardKind = 'vacuum_breach' | 'magnetic_bulkhead' | 'pulsar_sweep';
+
+export interface ZeroGHazard {
+  id: number;
+  kind: ZeroGHazardKind;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  angle: number;
+  speed: number;
 }
 
 export interface ZeroGRescueState {
   phase: 'playing' | 'victory' | 'failed';
+  sector: number;
   failReason: 'timeout' | 'armor' | null;
   stabilitySec: number;
   suitArmor: number;
@@ -62,10 +80,12 @@ export interface ZeroGRescueState {
   cores: ReactorCore[];
   parasites: OrbitalParasite[];
   bolts: PulseBolt[];
+  hazards: ZeroGHazard[];
 }
 
 export interface ZeroGRescueHudSnapshot {
   phase: 'playing' | 'victory' | 'failed';
+  sector: number;
   failReason: 'timeout' | 'armor' | null;
   stabilitySec: number;
   suitArmor: number;
@@ -74,10 +94,11 @@ export interface ZeroGRescueHudSnapshot {
   rank: GameRank | null;
   grappleActive: boolean;
   repairingLabel: string | null;
+  activeHazards: ZeroGHazardKind[];
   cores: Array<{ label: string; pct: number; repaired: boolean }>;
 }
 
-export type ZeroGRescueCommand = { type: 'restart' };
+export type ZeroGRescueCommand = { type: 'restart' } | { type: 'next_sector' };
 
 export function gradeRescueRank(remainingSec: number): GameRank {
   if (remainingSec >= 65) return 'S';
@@ -86,7 +107,55 @@ export function gradeRescueRank(remainingSec: number): GameRank {
   return 'C';
 }
 
-export function createZeroGRescueState(): ZeroGRescueState {
+export function generateSectorHazards(sector: number): ZeroGHazard[] {
+  if (sector <= 1) return [];
+  const hazards: ZeroGHazard[] = [];
+  const kinds: ZeroGHazardKind[] = ['vacuum_breach', 'magnetic_bulkhead', 'pulsar_sweep'];
+  const count = Math.min(3, sector - 1);
+  for (let i = 0; i < count; i++) {
+    const kind = kinds[(sector + i) % kinds.length];
+    const angle = (sector * 1.3 + i * 2.1) % (Math.PI * 2);
+    if (kind === 'vacuum_breach') {
+      hazards.push({
+        id: 100 + i,
+        kind,
+        x: Math.cos(angle) * 7.5,
+        y: (i % 2 === 0 ? 1 : -1) * 1.5,
+        z: Math.sin(angle) * 4.5,
+        radius: 6.5,
+        angle: 0,
+        speed: 0.9,
+      });
+    } else if (kind === 'magnetic_bulkhead') {
+      hazards.push({
+        id: 100 + i,
+        kind,
+        x: Math.sin(angle) * 6.0,
+        y: 0,
+        z: Math.cos(angle) * 5.0,
+        radius: 3.6,
+        angle,
+        speed: 0.6,
+      });
+    } else {
+      hazards.push({
+        id: 100 + i,
+        kind,
+        x: 0,
+        y: 0,
+        z: 0,
+        radius: 20,
+        angle,
+        speed: 0.42 + Math.min(0.4, (sector - 2) * 0.08),
+      });
+    }
+  }
+  return hazards;
+}
+
+export function createZeroGRescueState(bonuses?: CosmicTalentBonuses, sector = 1): ZeroGRescueState {
+  const hullMult = bonuses?.hullMult ?? 1;
+  const maxSuitArmor = Math.round(100 * hullMult);
   // Position ALPHA/BETA clear of the upper solar arrays (x = ±12, z = 0) so all 4 cores read cleanly on frame 1
   const cores: ReactorCore[] = [
     { id: 0, label: 'ALPHA', x: -15.0, y: 2.8, z: -2.8, repairSec: 0, requiredSec: 3.0, repaired: false },
@@ -107,10 +176,11 @@ export function createZeroGRescueState(): ZeroGRescueState {
 
   return {
     phase: 'playing',
+    sector,
     failReason: null,
     stabilitySec: 120,
-    suitArmor: 100,
-    maxSuitArmor: 100,
+    suitArmor: maxSuitArmor,
+    maxSuitArmor,
     elapsedSec: 0,
     score: 0,
     parasitesCleared: 0,
@@ -125,6 +195,7 @@ export function createZeroGRescueState(): ZeroGRescueState {
     cores,
     parasites,
     bolts: [],
+    hazards: generateSectorHazards(sector),
   };
 }
 
@@ -138,7 +209,8 @@ export function stepZeroGRescue(
     fire: boolean;
     grapple: boolean;
     repair: boolean;
-  }
+  },
+  bonuses?: CosmicTalentBonuses
 ): RescueStepEvents {
   const events: RescueStepEvents = {
     fired: false,
@@ -148,16 +220,27 @@ export function stepZeroGRescue(
     hit: false,
     victory: false,
     failed: false,
+    hitPoints: [],
+    killPoints: [],
   };
 
   if (state.phase !== 'playing') return events;
+  const damageMult = bonuses?.damageMult ?? 1;
+  const hullMult = bonuses?.hullMult ?? 1;
+  const econMult = bonuses?.econMult ?? 1;
+  const chronoMult = bonuses?.chronoMult ?? 1;
   const dt = Math.min(Math.max(rawDt, 0.001), 0.5);
   state.elapsedSec += dt;
+  for (const p of state.parasites) {
+    if (p.hitFlash && p.hitFlash > 0) {
+      p.hitFlash = Math.max(0, p.hitFlash - dt * 6.5);
+    }
+  }
   state.stabilitySec = Math.max(0, state.stabilitySec - dt);
   state.fireCooldown = Math.max(0, state.fireCooldown - dt);
 
   // Zero-G 6-DOF/3D micro-thruster inertia acceleration
-  const thrust = 16.5;
+  const thrust = 16.5 * chronoMult;
   state.player.vx += input.moveX * thrust * dt;
   state.player.vy += input.moveY * thrust * dt;
   state.player.vz += input.moveZ * thrust * dt;
@@ -202,7 +285,7 @@ export function stepZeroGRescue(
 
   // Auto-aim Pulse Rifle at nearest parasite
   if (input.fire && state.fireCooldown <= 0) {
-    state.fireCooldown = 0.2;
+    state.fireCooldown = 0.2 / chronoMult;
     let target: OrbitalParasite | null = null;
     let bestDist = 26;
     for (const p of state.parasites) {
@@ -245,7 +328,9 @@ export function stepZeroGRescue(
     if (!consumed) {
       for (const p of state.parasites) {
         if (Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) < 1.25) {
-          p.hp -= 20;
+          p.hp -= 20 * damageMult;
+          p.hitFlash = 1.0;
+          events.hitPoints.push({ x: b.x, y: b.y, z: b.z });
           consumed = true;
           break;
         }
@@ -279,8 +364,9 @@ export function stepZeroGRescue(
     const p = state.parasites[i];
     if (p.hp <= 0) {
       state.parasitesCleared += 1;
-      state.score += 75;
+      state.score += Math.round(75 * econMult);
       events.parasiteKilled = true;
+      events.killPoints.push({ x: p.x, y: p.y, z: p.z });
       state.parasites.splice(i, 1);
       continue;
     }
@@ -312,8 +398,45 @@ export function stepZeroGRescue(
     }
   }
 
-  if (!takingDamage) {
-    state.suitArmor = Math.min(state.maxSuitArmor, state.suitArmor + 6 * dt);
+  // Procedural Multi-Sector Station Hazards (Sector 2+: vacuum breach pull, magnetic bulkhead, pulsar sweep)
+  let hazardDamage = false;
+  for (const h of state.hazards) {
+    h.angle += h.speed * dt;
+    if (h.kind === 'vacuum_breach') {
+      const dx = h.x - state.player.x;
+      const dy = h.y - state.player.y;
+      const dz = h.z - state.player.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 0.6 && d < h.radius) {
+        const pull = 10.5 * (1 - d / h.radius);
+        state.player.vx += (dx / d) * pull * dt;
+        state.player.vy += (dy / d) * pull * dt;
+        state.player.vz += (dz / d) * pull * dt;
+      }
+    } else if (h.kind === 'magnetic_bulkhead') {
+      const dx = state.player.x - h.x;
+      const dz = state.player.z - h.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.1 && d < h.radius && Math.abs(state.player.y - h.y) < 3.2) {
+        const push = 16.0;
+        state.player.vx += (dx / d) * push * dt;
+        state.player.vz += (dz / d) * push * dt;
+      }
+    } else if (h.kind === 'pulsar_sweep') {
+      const bx = Math.cos(h.angle);
+      const bz = Math.sin(h.angle);
+      const along = state.player.x * bx + state.player.z * bz;
+      const perp = Math.abs(-state.player.x * bz + state.player.z * bx);
+      if (along > 0 && along < h.radius && perp < 1.25 && Math.abs(state.player.y) < 3.2) {
+        state.suitArmor = Math.max(0, state.suitArmor - 14 * dt);
+        hazardDamage = true;
+        events.hit = true;
+      }
+    }
+  }
+
+  if (!takingDamage && !hazardDamage) {
+    state.suitArmor = Math.min(state.maxSuitArmor, state.suitArmor + 6 * hullMult * dt);
   }
 
   // Hold-to-Repair damaged Reactor Core within 4.5 units (parasites within 4.5 slow rate by 50%)
@@ -337,7 +460,7 @@ export function stepZeroGRescue(
         c.repairSec = Math.min(c.requiredSec, c.repairSec + dt * rate);
         if (c.repairSec >= c.requiredSec) {
           c.repaired = true;
-          state.score += 250;
+          state.score += Math.round(250 * econMult);
           events.coreRepaired = true;
         }
         break;
@@ -349,7 +472,7 @@ export function stepZeroGRescue(
   if (state.cores.every((c) => c.repaired)) {
     state.phase = 'victory';
     state.rank = gradeRescueRank(state.stabilitySec);
-    state.score += Math.round(state.stabilitySec * 12 + state.suitArmor * 3);
+    state.score += Math.round((state.stabilitySec * 12 + state.suitArmor * 3) * econMult);
     events.victory = true;
     return events;
   }
@@ -370,9 +493,36 @@ export function stepZeroGRescue(
   return events;
 }
 
+/**
+ * Advances Zero-G Space Rescue endlessly into the next orbital sector while keeping cumulative score & upgrades pressure.
+ */
+export function advanceRescueSector(
+  state: ZeroGRescueState,
+  bonuses?: CosmicTalentBonuses
+): void {
+  const nextSector = state.sector + 1;
+  const carryScore = state.score;
+  const carryKills = state.parasitesCleared;
+  const fresh = createZeroGRescueState(bonuses, nextSector);
+  const extraHp = (nextSector - 1) * 14;
+  for (const p of fresh.parasites) {
+    p.hp += extraHp;
+    p.maxHp += extraHp;
+  }
+  for (const c of fresh.cores) {
+    c.requiredSec = Math.min(6.0, 3.0 + (nextSector - 1) * 0.4);
+  }
+  Object.assign(state, fresh, {
+    sector: nextSector,
+    score: carryScore,
+    parasitesCleared: carryKills,
+  });
+}
+
 export function snapshotZeroGRescue(state: ZeroGRescueState): ZeroGRescueHudSnapshot {
   return {
     phase: state.phase,
+    sector: state.sector,
     failReason: state.failReason,
     stabilitySec: Math.round(state.stabilitySec * 10) / 10,
     suitArmor: Math.round(state.suitArmor),
@@ -382,6 +532,7 @@ export function snapshotZeroGRescue(state: ZeroGRescueState): ZeroGRescueHudSnap
     grappleActive: state.grappleTargetCoreIndex !== null,
     repairingLabel:
       state.repairingCoreIndex !== null ? state.cores[state.repairingCoreIndex].label : null,
+    activeHazards: state.hazards.map((h) => h.kind),
     cores: state.cores.map((c) => ({
       label: c.label,
       pct: Math.round((c.repairSec / c.requiredSec) * 100),

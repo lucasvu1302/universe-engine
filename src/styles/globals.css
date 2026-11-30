@@ -49,6 +49,14 @@
     0 16px 42px -8px rgba(0, 0, 0, 0.75);
 }
 
+html[data-quality="LOW"] .glass-panel,
+html[data-quality="LOW"] .glass-panel-glow {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none !important;
+  background: linear-gradient(160deg, rgba(12, 20, 40, 0.94) 0%, rgba(6, 10, 22, 0.96) 100%);
+}
+
 .vip-card-sheen {
   position: relative;
 }
@@ -143,4 +151,37 @@ html[data-reduced-motion="true"] *::after {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* O20: Tighten bottom vs right-dock mobile HUD clearance on narrow (<430px) phones */
+@media (max-width: 429px) {
+  [data-testid="mobile-zoom-controls"] {
+    right: 0.375rem;
+    top: 42%;
+  }
+
+  [data-testid="target-hud-panel"] {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.375rem;
+  }
+
+  [data-testid="target-hud-scroll"] {
+    max-height: 27dvh;
+  }
+}
+
+/* F94: Astronomer Red Night-Vision Theme (dark-adapted pupil preservation) */
+html.night-vision-red body {
+  background-color: #080000;
+  color: #fca5a5;
+}
+
+html.night-vision-red main {
+  filter: sepia(1) hue-rotate(-52deg) saturate(2.35) brightness(0.84) contrast(1.08);
+}
+
+html.night-vision-red .glass-panel,
+html.night-vision-red .glass-panel-glow {
+  border-color: rgba(239, 68, 68, 0.45);
 }

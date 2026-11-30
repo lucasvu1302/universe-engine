@@ -1,8 +1,182 @@
 import { create } from 'zustand';
+import type { SpectralBand } from '@/simulation/cosmic/SpectralBandsPhysics';
+import {
+  LANIAKEA_TIER_META,
+  redshiftZToSlider,
+  type ExtragalacticScaleTier,
+} from '@/simulation/cosmic/CosmologyLabPhysics';
+import type { InjectedOrbitInstance } from '@/engine/ephemeris/PorkchopKeplerPhysics';
+import type { CosmosTourStopV1 } from '@/engine/share/CosmosUrlCodec';
+import type { SonificationSourceId } from '@/simulation/cosmic/DataSonificationEngine';
+import type {
+  SanctuaryHairId,
+  SanctuaryOutfitId,
+  SanctuaryPetId,
+  CosmicTalentKey,
+  CosmicTalents,
+  WorkshopGameKey,
+} from '@/engine/progression/cosmicPrestigeMath';
+import { HarmonicesMundiSynth, type HarmonicesScaleId } from '@/engine/audio/HarmonicesMundiSynth';
+import {
+  SPACE_GAMES_STORAGE_KEY,
+  createDefaultSpaceGamesProgress,
+  getMechUpgradeCost,
+  getMinerUpgradeCost,
+  useSpaceGamesStore,
+  type ActiveSpaceGame,
+  type GameRank,
+  type GameResultPayload,
+  type MechPaintId,
+  type MechUpgradeKey,
+  type MinerUpgradeKey,
+  type OdysseyWorldId,
+  type RacingTrackId,
+  type SpaceGamesProgress,
+} from './useSpaceGamesStore';
+import { usePassportStore, type CosmicPassportTab } from './usePassportStore';
+
+export {
+  SPACE_GAMES_STORAGE_KEY,
+  createDefaultSpaceGamesProgress,
+  getMechUpgradeCost,
+  getMinerUpgradeCost,
+  type ActiveSpaceGame,
+  type CosmicPassportTab,
+  type GameRank,
+  type GameResultPayload,
+  type MechPaintId,
+  type MechUpgradeKey,
+  type MinerUpgradeKey,
+  type OdysseyWorldId,
+  type RacingTrackId,
+  type SpaceGamesProgress,
+};
+
+import {
+  DEFAULT_NEXT_GEN_LAB_MODE,
+  type NextGenLabModeId,
+} from '@/simulation/cosmic/AdvancedAstrophysicsEngine';
+import type { ExtendedSurfaceId } from '@/scenes/Surfaces/ExtendedSurfacesScene';
+import type { HistoricProbeId } from '@/engine/ephemeris/SpacecraftEphemeris';
+import type { ExoplanetSystemId } from '@/data/exoplanetSystemsCatalog';
+import type { EarthObservatoryId } from '@/scenes/CosmicLabs/SolarAndPlanetary/EarthObservatoryScene';
+import type { SkyCoordGridMode } from '@/simulation/ephemeris/AxialPrecessionPhysics';
+import type { GalaxyLandmarkId } from '@/data/milkyWayAtlasData';
+import type { SlingshotPresetId } from '@/engine/ephemeris/GravityAssistPhysics';
+import type {
+  SpacecraftInteriorSubMode,
+  SpacecraftSubModeInput,
+} from '@/simulation/cosmic/SpacecraftInteriorPhysics';
+import type { EdlScenarioId } from '@/simulation/cosmic/EdlDescentPhysics';
+import type {
+  CryoBioSubMode,
+  CryoOceanWorldId,
+} from '@/simulation/cosmic/SubsurfaceOceanPhysics';
+import type {
+  MultiMessengerModeInput,
+  MultiMessengerSubMode,
+} from '@/simulation/cosmic/MultiMessengerPhysics';
+import type { CometBolideSubMode } from '@/simulation/cosmic/CometBolidePhysics';
+
+export type {
+  CosmicTalentKey,
+  CosmicTalents,
+  HarmonicesScaleId,
+  WorkshopGameKey,
+  NextGenLabModeId,
+  ExtendedSurfaceId,
+  HistoricProbeId,
+  ExoplanetSystemId,
+  EarthObservatoryId,
+  SkyCoordGridMode,
+  GalaxyLandmarkId,
+  SlingshotPresetId,
+  SpacecraftInteriorSubMode,
+  SpacecraftSubModeInput,
+  EdlScenarioId,
+  CryoBioSubMode,
+  CryoOceanWorldId,
+  MultiMessengerModeInput,
+  MultiMessengerSubMode,
+  CometBolideSubMode,
+};
+
+const VALID_EXOPLANET_SYSTEM_IDS: ReadonlySet<ExoplanetSystemId> = new Set([
+  'alpha_centauri',
+  'j1407_system',
+  'wasp_76',
+  'kepler_186',
+  'psr_b1257',
+]);
+const VALID_EARTH_OBSERVATORY_IDS: ReadonlySet<EarthObservatoryId> = new Set([
+  'mauna_kea',
+  'atacama_alma',
+  'svalbard',
+]);
+const VALID_SKY_COORD_GRID_MODES: ReadonlySet<SkyCoordGridMode> = new Set([
+  'off',
+  'equatorial',
+  'ecliptic',
+  'galactic',
+]);
+const VALID_GALAXY_LANDMARK_IDS: ReadonlySet<GalaxyLandmarkId> = new Set([
+  'sgr_a_star',
+  'sol_system',
+  'alpha_centauri',
+  'j1407_system',
+  'wasp_76',
+  'kepler_186',
+  'psr_b1257',
+  'orion_m42',
+  'crab_m1',
+  'eagle_m16',
+  'eta_carinae',
+  'cygnus_x1',
+  'omega_centauri',
+  'hercules_m13',
+]);
+const VALID_SLINGSHOT_PRESET_IDS: ReadonlySet<SlingshotPresetId> = new Set([
+  'voyager_2',
+  'cassini_vvejga',
+  'juice',
+  'solar_oberth',
+]);
+const VALID_SPACECRAFT_SUB_MODES: ReadonlySet<string> = new Set([
+  'iss_cupola',
+  'jwst_tma',
+  'jwst_optical_bench',
+]);
+const VALID_EDL_MISSION_IDS: ReadonlySet<EdlScenarioId> = new Set([
+  'apollo_artemis_lunar',
+  'mars_skycrane_edl',
+  'titan_huygens_chute',
+]);
+const VALID_CRYO_BIO_SUB_MODES: ReadonlySet<CryoBioSubMode> = new Set([
+  'cryo_ocean_dive',
+  'jwst_transmission_retrieval',
+]);
+const VALID_CRYO_WORLD_IDS: ReadonlySet<CryoOceanWorldId> = new Set([
+  'europa',
+  'enceladus',
+  'titan',
+]);
+const VALID_MULTI_MESSENGER_SUB_MODES: ReadonlySet<string> = new Set([
+  'eht_vlbi',
+  'eht_vlbi_synthesis',
+  'gw_sky_triangulation',
+  'icecube_neutrino',
+]);
+const VALID_COMET_BOLIDE_SUB_MODES: ReadonlySet<string> = new Set([
+  'comet_nucleus',
+  'nucleus_rosetta',
+  'meteoroid_stream',
+  'bolide_entry',
+]);
 
 export type CameraMode = 'ORBIT' | 'FREE_FLIGHT' | 'CINEMATIC' | 'FOCUSING' | 'TRANSITIONING' | 'GALAXY';
 export type QualityTier = 'AUTO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'ULTRA';
 export type ActiveSurface = 'none' | 'mars' | 'moon' | 'europa' | 'titan';
+export type AnyActiveSurface = ActiveSurface | ExtendedSurfaceId;
 export type ActiveCosmicLab =
   | 'none'
   | 'eclipse'
@@ -16,7 +190,30 @@ export type ActiveCosmicLab =
   | 'trappist_exoplanets'
   | 'dyson_megastructure'
   | 'relativity_lab'
-  | 'kessler_leo';
+  | 'kessler_leo'
+  | 'magnetar_frb'
+  | 'lagrange_trojans'
+  | 'kirkwood_yarkovsky'
+  | 'heliosphere_voyager'
+  | 'kilonova_rprocess'
+  | 'quasar_agn_jet'
+  | 'roche_tidal_rings'
+  | 'dark_matter_halo'
+  | 'laniakea_cosmic_web'
+  | 'stellar_parallax_3d'
+  | 'next_gen_astrophysics'
+  | 'exoplanet_atlas'
+  | 'earth_observatory'
+  | 'spacecraft_interiors'
+  | 'edl_descent'
+  | 'subsurface_cryo_ocean'
+  | 'multi_messenger'
+  | 'comet_bolide';
+export type SpectralCompareMode = 'single' | 'split' | 'loupe';
+export type AlignmentScanMode = 'opposition' | 'conjunction_solar' | 'quadrature' | 'perihelion';
+export type LagrangeSubMode = 'trojan_tadpole' | 'halo_l2' | 'horseshoe_swap';
+export type KirkwoodViewMode = 'belt_resonances' | 'thermal_asteroid';
+export type KirkwoodResonanceId = 'none' | '3:1' | '5:2' | '7:3' | '2:1';
 export type MissionDestination = 'moon' | 'mars' | 'jupiter' | 'saturn';
 export type EclipseViewMode = 'solar_ground' | 'solar_orbit' | 'lunar_blood';
 export type StellarLabTab = 'nebula' | 'lifecycle';
@@ -31,167 +228,6 @@ export type TrappistViewMode = 'system' | 'surface_e';
 export type DysonMode = 'dyson_swarm' | 'oneill_cylinder';
 export type RelativityTab = 'dilation_lensing' | 'bh_dive';
 export type MegaHubCategory = 'all' | 'physics' | 'surfaces' | 'planets' | 'deep_space' | 'tools';
-export type ActiveSpaceGame =
-  | 'none'
-  | 'astro_survivor'
-  | 'jetpack_odyssey'
-  | 'mech_arena'
-  | 'exo_miner'
-  | 'zero_g_rescue';
-export type GameRank = 'S' | 'A' | 'B' | 'C';
-export type OdysseyWorldId = 'enceladus' | 'mars' | 'venus';
-export type MechPaintId = 'cobalt' | 'crimson' | 'gold' | 'obsidian';
-export type MechUpgradeKey = 'armor' | 'weapon' | 'booster';
-export type MinerUpgradeKey = 'o2' | 'laser' | 'jetpack' | 'turrets';
-
-export interface SpaceGamesProgress {
-  survivorBestScore: number;
-  survivorBestWave: number;
-  odysseyBestTime: Record<OdysseyWorldId, number | null>;
-  odysseyBestRank: Record<OdysseyWorldId, GameRank | null>;
-  mechCredits: number;
-  mechBestWave: number;
-  mechUpgrades: Record<MechUpgradeKey, number>;
-  mechPaint: MechPaintId;
-  minerCredits: number;
-  minerBestScore: number;
-  minerUpgrades: Record<MinerUpgradeKey, number>;
-  rescueBestScore: number;
-  rescueBestRank: GameRank | null;
-}
-
-export interface GameResultPayload {
-  score?: number;
-  wave?: number;
-  world?: OdysseyWorldId;
-  timeSec?: number;
-  rank?: GameRank;
-  creditsEarned?: number;
-}
-
-export const SPACE_GAMES_STORAGE_KEY = 'universe_space_games_v1';
-
-const RANK_ORDER: Record<GameRank, number> = { C: 1, B: 2, A: 3, S: 4 };
-const VALID_PAINTS = new Set<MechPaintId>(['cobalt', 'crimson', 'gold', 'obsidian']);
-const VALID_RANKS = new Set<GameRank>(['S', 'A', 'B', 'C']);
-
-export function createDefaultSpaceGamesProgress(): SpaceGamesProgress {
-  return {
-    survivorBestScore: 0,
-    survivorBestWave: 0,
-    odysseyBestTime: { enceladus: null, mars: null, venus: null },
-    odysseyBestRank: { enceladus: null, mars: null, venus: null },
-    mechCredits: 0,
-    mechBestWave: 0,
-    mechUpgrades: { armor: 1, weapon: 1, booster: 1 },
-    mechPaint: 'cobalt',
-    minerCredits: 0,
-    minerBestScore: 0,
-    minerUpgrades: { o2: 1, laser: 1, jetpack: 1, turrets: 0 },
-    rescueBestScore: 0,
-    rescueBestRank: null,
-  };
-}
-
-export function getMechUpgradeCost(currentLevel: number): number {
-  const costs = [0, 100, 180, 280, 420];
-  return costs[currentLevel] ?? 9999;
-}
-
-export function getMinerUpgradeCost(key: MinerUpgradeKey, currentLevel: number): number {
-  if (key === 'turrets') {
-    const turretCosts = [120, 220, 340];
-    return turretCosts[currentLevel] ?? 9999;
-  }
-  const suitCosts = [0, 80, 150, 240, 360];
-  return suitCosts[currentLevel] ?? 9999;
-}
-
-function safeNonNegInt(val: unknown, fallback = 0, max = 9999999): number {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
-  return Math.max(0, Math.min(max, Math.floor(val)));
-}
-
-function safeClampInt(val: unknown, min: number, max: number, fallback: number): number {
-  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
-  return Math.max(min, Math.min(max, Math.floor(val)));
-}
-
-function safeNullableTime(val: unknown): number | null {
-  if (typeof val !== 'number' || !Number.isFinite(val) || val <= 0) return null;
-  return Math.round(val * 100) / 100;
-}
-
-function safeNullableRank(val: unknown): GameRank | null {
-  return typeof val === 'string' && VALID_RANKS.has(val as GameRank) ? (val as GameRank) : null;
-}
-
-function readSpaceGamesStorage(): SpaceGamesProgress {
-  const fallback = createDefaultSpaceGamesProgress();
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-    return fallback;
-  }
-  try {
-    const raw = localStorage.getItem(SPACE_GAMES_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return fallback;
-    const rec = parsed as Record<string, unknown>;
-    const odTime = (rec.odysseyBestTime ?? {}) as Record<string, unknown>;
-    const odRank = (rec.odysseyBestRank ?? {}) as Record<string, unknown>;
-    const mechUp = (rec.mechUpgrades ?? {}) as Record<string, unknown>;
-    const minerUp = (rec.minerUpgrades ?? {}) as Record<string, unknown>;
-
-    return {
-      survivorBestScore: safeNonNegInt(rec.survivorBestScore, 0),
-      survivorBestWave: safeNonNegInt(rec.survivorBestWave, 0, 999),
-      odysseyBestTime: {
-        enceladus: safeNullableTime(odTime.enceladus),
-        mars: safeNullableTime(odTime.mars),
-        venus: safeNullableTime(odTime.venus),
-      },
-      odysseyBestRank: {
-        enceladus: safeNullableRank(odRank.enceladus),
-        mars: safeNullableRank(odRank.mars),
-        venus: safeNullableRank(odRank.venus),
-      },
-      mechCredits: safeNonNegInt(rec.mechCredits, 0),
-      mechBestWave: safeNonNegInt(rec.mechBestWave, 0, 999),
-      mechUpgrades: {
-        armor: safeClampInt(mechUp.armor, 1, 5, 1),
-        weapon: safeClampInt(mechUp.weapon, 1, 5, 1),
-        booster: safeClampInt(mechUp.booster, 1, 5, 1),
-      },
-      mechPaint:
-        typeof rec.mechPaint === 'string' && VALID_PAINTS.has(rec.mechPaint as MechPaintId)
-          ? (rec.mechPaint as MechPaintId)
-          : 'cobalt',
-      minerCredits: safeNonNegInt(rec.minerCredits, 0),
-      minerBestScore: safeNonNegInt(rec.minerBestScore, 0),
-      minerUpgrades: {
-        o2: safeClampInt(minerUp.o2, 1, 5, 1),
-        laser: safeClampInt(minerUp.laser, 1, 5, 1),
-        jetpack: safeClampInt(minerUp.jetpack, 1, 5, 1),
-        turrets: safeClampInt(minerUp.turrets, 0, 3, 0),
-      },
-      rescueBestScore: safeNonNegInt(rec.rescueBestScore, 0),
-      rescueBestRank: safeNullableRank(rec.rescueBestRank),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-function writeSpaceGamesStorage(progress: SpaceGamesProgress): void {
-  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
-    return;
-  }
-  try {
-    localStorage.setItem(SPACE_GAMES_STORAGE_KEY, JSON.stringify(progress));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
 
 export interface PlanetaryEventBurst {
   eventId: string;
@@ -353,12 +389,14 @@ export interface AppState {
   cinemaShot: 'ORBITAL_DRIFT' | 'RING_SKI' | 'SLINGSHOT' | 'AUTO';
   harmonicesMundi: boolean;
 
-  // Surface & Re-entry (Phase 2 & Cosmic Expansion: Mars, Moon, Europa, Titan)
-  activeSurface: ActiveSurface;
+  // Surface & Re-entry (Phase 2 & Cosmic Expansion: Mars, Moon, Europa, Titan + 6 Extended Worlds)
+  activeSurface: AnyActiveSurface;
   reEntryActive: boolean;
 
   // Immersive Planetary Event Surface Stage (SPEC-010)
   activeEventSurfaceId: string | null;
+  selectedLandingSiteId: string | null;
+  aerostatBodyId: string | null;
 
   // Exosystem & Wormhole (Phase 3)
   inExoSystem: boolean;
@@ -424,6 +462,77 @@ export interface AppState {
   kesslerTriggered: boolean;
   kesslerPlaying: boolean;
 
+  // Wave 3 Niche Cosmic Phenomena & J2000 Alignment Time-Machine
+  alignmentObservatoryOpen: boolean;
+  alignmentPrimaryId: string;
+  alignmentTargetId: string;
+  alignmentScanMode: AlignmentScanMode;
+  magnetarLogB: number;
+  magnetarTwistDeg: number;
+  magnetarDM: number;
+  magnetarQuakeNonce: number;
+  lagrangeMu: number;
+  lagrangeSubMode: LagrangeSubMode;
+  lagrangeShowPotential: boolean;
+  kirkwoodViewMode: KirkwoodViewMode;
+  kirkwoodResonance: KirkwoodResonanceId;
+  kirkwoodObliquityDeg: number;
+  kirkwoodDiameterKm: number;
+  kirkwoodYorpTorque: number;
+  heliosphereProbeAU: number;
+  heliosphereSolarWindPressure: number;
+  heliosphereInterstellarB: number;
+
+  // Wave 4 Multi-Spectral Observatory & 4 Deep-Cosmos Interactive Labs
+  spectralBand: SpectralBand;
+  kilonovaDays: number;
+  kilonovaLanthanide: number;
+  kilonovaEjectaSolar: number;
+  quasarBetaC: number;
+  quasarViewingDeg: number;
+  quasarMassBil: number;
+  rochePrimaryDensity: number;
+  rocheSatDensity: number;
+  rocheOrbitRadii: number;
+  dmRadiusKpc: number;
+  dmDiskMass10Solar: number;
+  dmHaloVirial10Solar: number;
+  dmConcentration: number;
+
+  // Wave 9 Extragalactic Laniakea, Cosmic Web & Planck CMB Horizon
+  laniakeaScaleTier: ExtragalacticScaleTier;
+  laniakeaSelectedNodeId: string;
+  laniakeaRedshiftSlider: number;
+  laniakeaHubbleH0: 67.4 | 73.0;
+  laniakeaCmbMultipole: number;
+  laniakeaShowFlow: boolean;
+  laniakeaShowCmb: boolean;
+
+  // Wave 10 Deep Astronomy & UI Suite (#2–#7)
+  lightSpeedDsnOpen: boolean;
+  dsnOriginId: 'sun' | 'earth';
+  dsnTargetId: string;
+  dsnPulsePlaying: boolean;
+  dsnPulseWarp: 1 | 60 | 600;
+  dsnPhotonCamActive: boolean;
+  dsnPulseResetNonce: number;
+  spectralCompareMode: SpectralCompareMode;
+  secondarySpectralBand: SpectralBand;
+  spectralSplitRatio: number;
+  spectralLoupeNorm: [number, number];
+  injectedOrbits: InjectedOrbitInstance[];
+  parallaxConstellationId: string;
+  parallaxOffsetPc: number;
+  parallaxAnnualMotion: boolean;
+  parallaxDepthMode: 'true' | 'sqrt';
+  storyStudioOpen: boolean;
+  customTourStops: CosmosTourStopV1[];
+  customTourActive: boolean;
+  sonificationOpen: boolean;
+  sonificationSource: SonificationSourceId;
+  sonificationPlaying: boolean;
+  sonificationPhase: number;
+
   // Sandbox & Cataclysms (Phase 4)
   isSandboxOpen: boolean;
   activeMeteor: boolean;
@@ -439,10 +548,52 @@ export interface AppState {
   selectedPlanetaryEventId: string | null;
   planetaryEventBurst: PlanetaryEventBurst | null;
 
-  // Space Game Hub (5 3D Character Space Games — SPEC-UNIV-2026-11-24-001)
+  // Space Game Hub (10 3D Space Games — Waves 5-26)
   activeSpaceGame: ActiveSpaceGame;
   gameHubOpen: boolean;
   gameProgress: SpaceGamesProgress;
+
+  // Next-Gen Astrophysics & XR/Media/Passport (Waves 18-26)
+  nextGenLabMode: NextGenLabModeId;
+  webXrOpen: boolean;
+  cosmicPassportOpen: boolean;
+  cosmicPassportTab: 'passport' | 'almanac' | 'quiz';
+  nightVisionRed: boolean;
+  discoveredBodies: string[];
+  harmonicesScale: HarmonicesScaleId;
+
+  // Deep Space Fleet, Trojan/Kuiper & Magnetospheres (Waves 14-17)
+  deepSpaceFleetOpen: boolean;
+  showProbeTrails: boolean;
+  selectedProbeId: HistoricProbeId | null;
+  povLockedProbeId: HistoricProbeId | null;
+  showTrojanKuiper: boolean;
+  showMagnetospheres: boolean;
+
+  // Waves 40..51: Exoplanet Atlas, Earth Observatories, Sky Precession, Galaxy Atlas, Slingshot, WebXR Tabletop & Spatial Audio
+  exoplanetSystemId: ExoplanetSystemId;
+  earthObservatoryId: EarthObservatoryId;
+  skyCoordGridMode: SkyCoordGridMode;
+  precessionYear: number;
+  showPrecessionTrail: boolean;
+  galaxyAtlasSelectedId: GalaxyLandmarkId | null;
+  slingshotPresetId: SlingshotPresetId;
+  slingshotFlybyAltitudeRadii: number;
+  slingshotTabActive: boolean;
+  webXrTabletopPreview: boolean;
+  spatialAudioEnabled: boolean;
+
+  // Waves 52..63: Spacecraft Interiors, EDL Descent, Cryo-Ocean & Biosignatures, Multi-Messenger, Comet & Bolide, Passport Badges
+  spacecraftSubMode: SpacecraftInteriorSubMode;
+  spacecraftInteriorMode: SpacecraftInteriorSubMode;
+  edlMissionId: EdlScenarioId;
+  cryoBioSubMode: CryoBioSubMode;
+  cryoWorldId: CryoOceanWorldId;
+  multiMessengerSubMode: MultiMessengerSubMode;
+  multiMessengerMode: MultiMessengerSubMode;
+  cometBolideSubMode: CometBolideSubMode;
+  cometBolideStage: CometBolideSubMode;
+  passportBadges: string[];
 
   // Actions
   setCameraMode: (mode: CameraMode) => void;
@@ -493,9 +644,11 @@ export interface AppState {
   setCinemaShot: (shot: 'ORBITAL_DRIFT' | 'RING_SKI' | 'SLINGSHOT' | 'AUTO') => void;
   toggleHarmonicesMundi: () => void;
 
-  setActiveSurface: (surf: ActiveSurface) => void;
+  setActiveSurface: (surf: AnyActiveSurface) => void;
   setReEntryActive: (active: boolean) => void;
   setActiveEventSurfaceId: (id: string | null) => void;
+  setSelectedLandingSiteId: (id: string | null) => void;
+  setAerostatBodyId: (id: string | null) => void;
   setInExoSystem: (inExo: boolean) => void;
   setSandboxOpen: (open: boolean) => void;
   setActiveMeteor: (active: boolean) => void;
@@ -563,6 +716,80 @@ export interface AppState {
   setKesslerTriggered: (triggered: boolean) => void;
   setKesslerPlaying: (playing: boolean) => void;
 
+  // Wave 3 Niche Cosmic Phenomena & Alignment Actions
+  setAlignmentObservatoryOpen: (open: boolean) => void;
+  setAlignmentPrimaryId: (id: string) => void;
+  setAlignmentTargetId: (id: string) => void;
+  setAlignmentScanMode: (mode: AlignmentScanMode) => void;
+  setMagnetarLogB: (logB: number) => void;
+  setMagnetarTwistDeg: (deg: number) => void;
+  setMagnetarDM: (dm: number) => void;
+  triggerMagnetarQuake: () => void;
+  setLagrangeMu: (mu: number) => void;
+  setLagrangeSubMode: (mode: LagrangeSubMode) => void;
+  setLagrangeShowPotential: (show: boolean) => void;
+  setKirkwoodViewMode: (mode: KirkwoodViewMode) => void;
+  setKirkwoodResonance: (res: KirkwoodResonanceId) => void;
+  setKirkwoodObliquityDeg: (deg: number) => void;
+  setKirkwoodDiameterKm: (km: number) => void;
+  setKirkwoodYorpTorque: (torque: number) => void;
+  setHeliosphereProbeAU: (au: number) => void;
+  setHeliosphereSolarWindPressure: (p: number) => void;
+  setHeliosphereInterstellarB: (b: number) => void;
+
+  // Wave 4 Actions
+  setSpectralBand: (band: SpectralBand) => void;
+  setKilonovaDays: (days: number) => void;
+  setKilonovaLanthanide: (frac: number) => void;
+  setKilonovaEjectaSolar: (mass: number) => void;
+  setQuasarBetaC: (beta: number) => void;
+  setQuasarViewingDeg: (deg: number) => void;
+  setQuasarMassBil: (mass: number) => void;
+  setRochePrimaryDensity: (rho: number) => void;
+  setRocheSatDensity: (rho: number) => void;
+  setRocheOrbitRadii: (r: number) => void;
+  setDmRadiusKpc: (r: number) => void;
+  setDmDiskMass10Solar: (m: number) => void;
+  setDmHaloVirial10Solar: (m: number) => void;
+  setDmConcentration: (c: number) => void;
+
+  // Wave 9 Actions
+  setLaniakeaScaleTier: (tier: ExtragalacticScaleTier) => void;
+  setLaniakeaSelectedNodeId: (id: string) => void;
+  setLaniakeaRedshiftSlider: (val: number) => void;
+  setLaniakeaHubbleH0: (h0: 67.4 | 73.0) => void;
+  setLaniakeaCmbMultipole: (l: number) => void;
+  setLaniakeaShowFlow: (show: boolean) => void;
+  setLaniakeaShowCmb: (show: boolean) => void;
+
+  // Wave 10 Actions
+  setLightSpeedDsnOpen: (open: boolean) => void;
+  setDsnOriginId: (origin: 'sun' | 'earth') => void;
+  setDsnTargetId: (id: string) => void;
+  setDsnPulsePlaying: (playing: boolean) => void;
+  setDsnPulseWarp: (warp: 1 | 60 | 600) => void;
+  setDsnPhotonCamActive: (active: boolean) => void;
+  triggerDsnPulseReset: () => void;
+  setSpectralCompareMode: (mode: SpectralCompareMode) => void;
+  setSecondarySpectralBand: (band: SpectralBand) => void;
+  setSpectralSplitRatio: (ratio: number) => void;
+  setSpectralLoupeNorm: (pos: [number, number]) => void;
+  injectCustomOrbit: (item: InjectedOrbitInstance) => boolean;
+  clearInjectedOrbits: () => void;
+  setParallaxConstellationId: (id: string) => void;
+  setParallaxOffsetPc: (pc: number) => void;
+  setParallaxAnnualMotion: (enabled: boolean) => void;
+  setParallaxDepthMode: (mode: 'true' | 'sqrt') => void;
+  setStoryStudioOpen: (open: boolean) => void;
+  setCustomTourStops: (stops: CosmosTourStopV1[]) => void;
+  addCustomTourStop: (stop: CosmosTourStopV1) => boolean;
+  removeCustomTourStop: (index: number) => void;
+  startCustomTour: () => void;
+  setSonificationOpen: (open: boolean) => void;
+  setSonificationSource: (src: SonificationSourceId) => void;
+  setSonificationPlaying: (playing: boolean) => void;
+  setSonificationPhase: (phase: number) => void;
+
   // Live Planetary Surface & Atmospheric Events Actions
   setPlanetaryEventsEnabled: (enabled: boolean) => void;
   setPlanetaryEventIntensity: (intensity: number) => void;
@@ -577,7 +804,55 @@ export interface AppState {
   purchaseMechUpgrade: (key: MechUpgradeKey) => boolean;
   purchaseMinerUpgrade: (key: MinerUpgradeKey) => boolean;
   setMechPaint: (paint: MechPaintId) => void;
+  setSanctuaryCustomization: (patch: { outfit?: SanctuaryOutfitId; hair?: SanctuaryHairId; pet?: SanctuaryPetId }) => void;
+  performCosmicPrestige: () => boolean;
+  purchaseCosmicTalent: (key: CosmicTalentKey) => boolean;
+  purchaseWorkshopUpgrade: (game: WorkshopGameKey, key: string) => boolean;
+  purchaseSanctuaryLotusItem: (itemId: string, costLotus: number) => boolean;
   resetGameProgress: () => void;
+
+  // Next-Gen Astrophysics & XR/Media/Passport Actions
+  setNextGenLabMode: (mode: NextGenLabModeId) => void;
+  setWebXrOpen: (open: boolean) => void;
+  setCosmicPassportOpen: (open: boolean, tab?: 'passport' | 'almanac' | 'quiz') => void;
+  setNightVisionRed: (enabled: boolean) => void;
+  recordDiscoveredBody: (id: string) => void;
+  setHarmonicesScale: (scale: HarmonicesScaleId) => void;
+
+  // Deep Space Fleet, Trojan/Kuiper & Magnetospheres Actions
+  setDeepSpaceFleetOpen: (open: boolean) => void;
+  setShowProbeTrails: (show: boolean) => void;
+  setSelectedProbeId: (id: HistoricProbeId | null) => void;
+  setPovLockedProbeId: (id: HistoricProbeId | null) => void;
+  toggleTrojanKuiper: () => void;
+  toggleMagnetospheres: () => void;
+
+  // Waves 40..51 Actions
+  setExoplanetSystemId: (id: ExoplanetSystemId) => void;
+  setEarthObservatoryId: (id: EarthObservatoryId) => void;
+  setSkyCoordGridMode: (mode: SkyCoordGridMode) => void;
+  setPrecessionYear: (year: number) => void;
+  setShowPrecessionTrail: (show: boolean) => void;
+  setGalaxyAtlasSelectedId: (id: GalaxyLandmarkId | null) => void;
+  setSlingshotPresetId: (id: SlingshotPresetId) => void;
+  setSlingshotFlybyAltitudeRadii: (radii: number) => void;
+  setSlingshotTabActive: (active: boolean) => void;
+  setWebXrTabletopPreview: (enabled: boolean) => void;
+  setSpatialAudioEnabled: (enabled: boolean) => void;
+
+  // Waves 52..63 Actions
+  setSpacecraftSubMode: (mode: SpacecraftSubModeInput) => void;
+  setSpacecraftInteriorMode: (mode: SpacecraftSubModeInput) => void;
+  setEdlMissionId: (id: EdlScenarioId) => void;
+  setCryoBioSubMode: (mode: CryoBioSubMode) => void;
+  setCryoWorldId: (id: CryoOceanWorldId) => void;
+  setMultiMessengerSubMode: (mode: MultiMessengerModeInput) => void;
+  setMultiMessengerMode: (mode: MultiMessengerModeInput) => void;
+  setCometBolideSubMode: (mode: CometBolideSubMode | 'nucleus_rosetta') => void;
+  setCometBolideStage: (mode: CometBolideSubMode | 'nucleus_rosetta') => void;
+  recordPassportBadge: (badgeId: string) => void;
+  recordPassportLab: (labId: string) => void;
+  recordPassportSurface: (surfaceId: string) => void;
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -622,6 +897,8 @@ export const useAppStore = create<AppState>((set) => ({
   activeSurface: 'none',
   reEntryActive: false,
   activeEventSurfaceId: null,
+  selectedLandingSiteId: null,
+  aerostatBodyId: null,
   inExoSystem: false,
   activeCosmicLab: 'none',
   solarStormActive: false,
@@ -680,6 +957,69 @@ export const useAppStore = create<AppState>((set) => ({
   kesslerCascadeLevel: 0.28,
   kesslerTriggered: false,
   kesslerPlaying: true,
+  alignmentObservatoryOpen: false,
+  alignmentPrimaryId: 'earth',
+  alignmentTargetId: 'mars',
+  alignmentScanMode: 'opposition',
+  magnetarLogB: 14.8,
+  magnetarTwistDeg: 42,
+  magnetarDM: 520,
+  magnetarQuakeNonce: 0,
+  lagrangeMu: 0.001,
+  lagrangeSubMode: 'trojan_tadpole',
+  lagrangeShowPotential: true,
+  kirkwoodViewMode: 'belt_resonances',
+  kirkwoodResonance: '3:1',
+  kirkwoodObliquityDeg: 35,
+  kirkwoodDiameterKm: 2.0,
+  kirkwoodYorpTorque: 0.45,
+  heliosphereProbeAU: 132,
+  heliosphereSolarWindPressure: 1.0,
+  heliosphereInterstellarB: 0.5,
+  spectralBand: 'visible',
+  kilonovaDays: 1.2,
+  kilonovaLanthanide: 0.45,
+  kilonovaEjectaSolar: 0.05,
+  quasarBetaC: 0.985,
+  quasarViewingDeg: 6.5,
+  quasarMassBil: 2.5,
+  rochePrimaryDensity: 687,
+  rocheSatDensity: 930,
+  rocheOrbitRadii: 2.05,
+  dmRadiusKpc: 24,
+  dmDiskMass10Solar: 6.0,
+  dmHaloVirial10Solar: 120.0,
+  dmConcentration: 11,
+  laniakeaScaleTier: 'laniakea_flow',
+  laniakeaSelectedNodeId: 'great_attractor',
+  laniakeaRedshiftSlider: 0.08,
+  laniakeaHubbleH0: 67.4,
+  laniakeaCmbMultipole: 220,
+  laniakeaShowFlow: true,
+  laniakeaShowCmb: true,
+  lightSpeedDsnOpen: false,
+  dsnOriginId: 'sun',
+  dsnTargetId: 'mars',
+  dsnPulsePlaying: true,
+  dsnPulseWarp: 60,
+  dsnPhotonCamActive: false,
+  dsnPulseResetNonce: 0,
+  spectralCompareMode: 'single',
+  secondarySpectralBand: 'xray',
+  spectralSplitRatio: 0.5,
+  spectralLoupeNorm: [0.5, 0.5],
+  injectedOrbits: [],
+  parallaxConstellationId: 'constellation_orion',
+  parallaxOffsetPc: 0,
+  parallaxAnnualMotion: false,
+  parallaxDepthMode: 'sqrt',
+  storyStudioOpen: false,
+  customTourStops: [],
+  customTourActive: false,
+  sonificationOpen: false,
+  sonificationSource: 'saturn_rings',
+  sonificationPlaying: false,
+  sonificationPhase: 0.2,
   isSandboxOpen: false,
   activeMeteor: false,
   activeTidal: false,
@@ -689,9 +1029,45 @@ export const useAppStore = create<AppState>((set) => ({
   planetaryEventIntensity: 1.0,
   selectedPlanetaryEventId: null,
   planetaryEventBurst: null,
-  activeSpaceGame: 'none',
-  gameHubOpen: false,
-  gameProgress: readSpaceGamesStorage(),
+  activeSpaceGame: useSpaceGamesStore.getState().activeSpaceGame,
+  gameHubOpen: useSpaceGamesStore.getState().gameHubOpen,
+  gameProgress: useSpaceGamesStore.getState().gameProgress,
+  nextGenLabMode: DEFAULT_NEXT_GEN_LAB_MODE,
+  webXrOpen: false,
+  cosmicPassportOpen: usePassportStore.getState().cosmicPassportOpen,
+  cosmicPassportTab: usePassportStore.getState().cosmicPassportTab,
+  nightVisionRed: usePassportStore.getState().nightVisionRed,
+  discoveredBodies: usePassportStore.getState().discoveredBodies,
+  harmonicesScale: 'pentatonic',
+  deepSpaceFleetOpen: false,
+  showProbeTrails: true,
+  selectedProbeId: 'parker_solar_probe',
+  povLockedProbeId: null,
+  showTrojanKuiper: true,
+  showMagnetospheres: true,
+
+  exoplanetSystemId: 'alpha_centauri',
+  earthObservatoryId: 'mauna_kea',
+  skyCoordGridMode: 'off',
+  precessionYear: 2000,
+  showPrecessionTrail: false,
+  galaxyAtlasSelectedId: null,
+  slingshotPresetId: 'voyager_2',
+  slingshotFlybyAltitudeRadii: 4.0,
+  slingshotTabActive: false,
+  webXrTabletopPreview: false,
+  spatialAudioEnabled: false,
+
+  spacecraftSubMode: 'iss_cupola',
+  spacecraftInteriorMode: 'iss_cupola',
+  edlMissionId: 'apollo_artemis_lunar',
+  cryoBioSubMode: 'cryo_ocean_dive',
+  cryoWorldId: 'europa',
+  multiMessengerSubMode: 'eht_vlbi',
+  multiMessengerMode: 'eht_vlbi',
+  cometBolideSubMode: 'comet_nucleus',
+  cometBolideStage: 'comet_nucleus',
+  passportBadges: usePassportStore.getState().passportBadges,
 
   setCameraMode: (mode) => set({ cameraMode: mode }),
   setTargetId: (id) => set({ targetId: id }),
@@ -875,6 +1251,135 @@ export const useAppStore = create<AppState>((set) => ({
     set({ kesslerCascadeLevel: Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0.28 }),
   setKesslerTriggered: (triggered) => set({ kesslerTriggered: triggered }),
   setKesslerPlaying: (playing) => set({ kesslerPlaying: playing }),
+  setAlignmentObservatoryOpen: (open) => set({ alignmentObservatoryOpen: open }),
+  setAlignmentPrimaryId: (id) => set({ alignmentPrimaryId: id }),
+  setAlignmentTargetId: (id) => set({ alignmentTargetId: id }),
+  setAlignmentScanMode: (mode) => set({ alignmentScanMode: mode }),
+  setMagnetarLogB: (logB) =>
+    set({ magnetarLogB: Number.isFinite(logB) ? Math.max(13.5, Math.min(15.3, logB)) : 14.8 }),
+  setMagnetarTwistDeg: (deg) =>
+    set({ magnetarTwistDeg: Number.isFinite(deg) ? Math.max(0, Math.min(90, deg)) : 42 }),
+  setMagnetarDM: (dm) =>
+    set({ magnetarDM: Number.isFinite(dm) ? Math.max(50, Math.min(2500, dm)) : 520 }),
+  triggerMagnetarQuake: () => set((state) => ({ magnetarQuakeNonce: state.magnetarQuakeNonce + 1 })),
+  setLagrangeMu: (mu) =>
+    set({ lagrangeMu: Number.isFinite(mu) ? Math.max(0.00001, Math.min(0.25, mu)) : 0.001 }),
+  setLagrangeSubMode: (mode) => set({ lagrangeSubMode: mode }),
+  setLagrangeShowPotential: (show) => set({ lagrangeShowPotential: show }),
+  setKirkwoodViewMode: (mode) => set({ kirkwoodViewMode: mode }),
+  setKirkwoodResonance: (res) => set({ kirkwoodResonance: res }),
+  setKirkwoodObliquityDeg: (deg) =>
+    set({ kirkwoodObliquityDeg: Number.isFinite(deg) ? Math.max(0, Math.min(180, deg)) : 35 }),
+  setKirkwoodDiameterKm: (km) =>
+    set({ kirkwoodDiameterKm: Number.isFinite(km) ? Math.max(0.2, Math.min(12, km)) : 2.0 }),
+  setKirkwoodYorpTorque: (torque) =>
+    set({ kirkwoodYorpTorque: Number.isFinite(torque) ? Math.max(0, Math.min(1, torque)) : 0.45 }),
+  setHeliosphereProbeAU: (au) =>
+    set({ heliosphereProbeAU: Number.isFinite(au) ? Math.max(10, Math.min(175, au)) : 132 }),
+  setHeliosphereSolarWindPressure: (p) =>
+    set({ heliosphereSolarWindPressure: Number.isFinite(p) ? Math.max(0.4, Math.min(2.0, p)) : 1.0 }),
+  setHeliosphereInterstellarB: (b) =>
+    set({ heliosphereInterstellarB: Number.isFinite(b) ? Math.max(0.2, Math.min(2.0, b)) : 0.5 }),
+  setSpectralBand: (band) => set({ spectralBand: band }),
+  setKilonovaDays: (days) =>
+    set({ kilonovaDays: Number.isFinite(days) ? Math.max(0.1, Math.min(14, days)) : 1.2 }),
+  setKilonovaLanthanide: (frac) =>
+    set({ kilonovaLanthanide: Number.isFinite(frac) ? Math.max(0.05, Math.min(1.0, frac)) : 0.45 }),
+  setKilonovaEjectaSolar: (mass) =>
+    set({ kilonovaEjectaSolar: Number.isFinite(mass) ? Math.max(0.01, Math.min(0.15, mass)) : 0.05 }),
+  setQuasarBetaC: (beta) =>
+    set({ quasarBetaC: Number.isFinite(beta) ? Math.max(0.5, Math.min(0.998, beta)) : 0.985 }),
+  setQuasarViewingDeg: (deg) =>
+    set({ quasarViewingDeg: Number.isFinite(deg) ? Math.max(1, Math.min(85, deg)) : 6.5 }),
+  setQuasarMassBil: (mass) =>
+    set({ quasarMassBil: Number.isFinite(mass) ? Math.max(0.1, Math.min(40, mass)) : 2.5 }),
+  setRochePrimaryDensity: (rho) =>
+    set({ rochePrimaryDensity: Number.isFinite(rho) ? Math.max(500, Math.min(5500, rho)) : 687 }),
+  setRocheSatDensity: (rho) =>
+    set({ rocheSatDensity: Number.isFinite(rho) ? Math.max(400, Math.min(4000, rho)) : 930 }),
+  setRocheOrbitRadii: (r) =>
+    set({ rocheOrbitRadii: Number.isFinite(r) ? Math.max(1.2, Math.min(4.2, r)) : 2.05 }),
+  setDmRadiusKpc: (r) =>
+    set({ dmRadiusKpc: Number.isFinite(r) ? Math.max(2, Math.min(40, r)) : 24 }),
+  setDmDiskMass10Solar: (m) =>
+    set({ dmDiskMass10Solar: Number.isFinite(m) ? Math.max(1, Math.min(18, m)) : 6.0 }),
+  setDmHaloVirial10Solar: (m) =>
+    set({ dmHaloVirial10Solar: Number.isFinite(m) ? Math.max(20, Math.min(300, m)) : 120 }),
+  setDmConcentration: (c) =>
+    set({ dmConcentration: Number.isFinite(c) ? Math.max(4, Math.min(22, c)) : 11 }),
+  setLaniakeaScaleTier: (tier) => {
+    const meta = LANIAKEA_TIER_META[tier];
+    set({
+      laniakeaScaleTier: tier,
+      laniakeaSelectedNodeId: meta.defaultNodeId,
+      laniakeaRedshiftSlider: redshiftZToSlider(meta.defaultZ),
+    });
+  },
+  setLaniakeaSelectedNodeId: (id) => set({ laniakeaSelectedNodeId: id }),
+  setLaniakeaRedshiftSlider: (val) =>
+    set({ laniakeaRedshiftSlider: Number.isFinite(val) ? Math.max(0, Math.min(1, val)) : 0.08 }),
+  setLaniakeaHubbleH0: (h0) => set({ laniakeaHubbleH0: h0 }),
+  setLaniakeaCmbMultipole: (l) =>
+    set({ laniakeaCmbMultipole: Number.isFinite(l) ? Math.max(2, Math.min(2000, Math.round(l))) : 220 }),
+  setLaniakeaShowFlow: (show) => set({ laniakeaShowFlow: show }),
+  setLaniakeaShowCmb: (show) => set({ laniakeaShowCmb: show }),
+  setLightSpeedDsnOpen: (open) => set({ lightSpeedDsnOpen: open }),
+  setDsnOriginId: (origin) => set({ dsnOriginId: origin }),
+  setDsnTargetId: (id) => set({ dsnTargetId: id }),
+  setDsnPulsePlaying: (playing) => set({ dsnPulsePlaying: playing }),
+  setDsnPulseWarp: (warp) => set({ dsnPulseWarp: warp }),
+  setDsnPhotonCamActive: (active) => set({ dsnPhotonCamActive: active }),
+  triggerDsnPulseReset: () => set((s) => ({ dsnPulseResetNonce: s.dsnPulseResetNonce + 1, dsnPulsePlaying: true })),
+  setSpectralCompareMode: (mode) => set({ spectralCompareMode: mode }),
+  setSecondarySpectralBand: (band) => set({ secondarySpectralBand: band }),
+  setSpectralSplitRatio: (ratio) =>
+    set({ spectralSplitRatio: Number.isFinite(ratio) ? Math.max(0.1, Math.min(0.9, ratio)) : 0.5 }),
+  setSpectralLoupeNorm: (pos) =>
+    set({
+      spectralLoupeNorm: [
+        Number.isFinite(pos[0]) ? Math.max(0.05, Math.min(0.95, pos[0])) : 0.5,
+        Number.isFinite(pos[1]) ? Math.max(0.05, Math.min(0.95, pos[1])) : 0.5,
+      ],
+    }),
+  injectCustomOrbit: (item) => {
+    let added = false;
+    set((state) => {
+      if (state.injectedOrbits.length >= 5) return state;
+      added = true;
+      return { injectedOrbits: [...state.injectedOrbits, item] };
+    });
+    return added;
+  },
+  clearInjectedOrbits: () => set({ injectedOrbits: [] }),
+  setParallaxConstellationId: (id) => set({ parallaxConstellationId: id }),
+  setParallaxOffsetPc: (pc) =>
+    set({ parallaxOffsetPc: Number.isFinite(pc) ? Math.max(0, Math.min(250, pc)) : 0 }),
+  setParallaxAnnualMotion: (enabled) => set({ parallaxAnnualMotion: enabled }),
+  setParallaxDepthMode: (mode) => set({ parallaxDepthMode: mode }),
+  setStoryStudioOpen: (open) => set({ storyStudioOpen: open }),
+  setCustomTourStops: (stops) => set({ customTourStops: stops.slice(0, 16) }),
+  addCustomTourStop: (stop) => {
+    let added = false;
+    set((state) => {
+      if (state.customTourStops.length >= 16) return state;
+      added = true;
+      return { customTourStops: [...state.customTourStops, stop] };
+    });
+    return added;
+  },
+  removeCustomTourStop: (index) =>
+    set((state) => ({ customTourStops: state.customTourStops.filter((_, i) => i !== index) })),
+  startCustomTour: () =>
+    set((state) =>
+      state.customTourStops.length > 0
+        ? { activeTour: true, customTourActive: true, tourIndex: 0, storyStudioOpen: false, cameraMode: 'CINEMATIC' }
+        : state
+    ),
+  setSonificationOpen: (open) => set({ sonificationOpen: open }),
+  setSonificationSource: (src) => set({ sonificationSource: src }),
+  setSonificationPlaying: (playing) => set({ sonificationPlaying: playing }),
+  setSonificationPhase: (phase) =>
+    set({ sonificationPhase: Number.isFinite(phase) ? Math.max(0, Math.min(1, phase)) : 0 }),
   setPlanetaryEventsEnabled: (enabled) => set({ planetaryEventsEnabled: enabled }),
   setPlanetaryEventIntensity: (intensity) =>
     set({
@@ -892,131 +1397,231 @@ export const useAppStore = create<AppState>((set) => ({
       },
     })),
 
-  setActiveSpaceGame: (game) => set({ activeSpaceGame: game }),
-  setGameHubOpen: (open) => set({ gameHubOpen: open }),
-  loadSpaceGamesProgress: () => {
-    const loaded = readSpaceGamesStorage();
-    set({ gameProgress: loaded });
-    return loaded;
+  setActiveSpaceGame: (game) => useSpaceGamesStore.getState().setActiveSpaceGame(game),
+  setGameHubOpen: (open) => useSpaceGamesStore.getState().setGameHubOpen(open),
+  loadSpaceGamesProgress: () => useSpaceGamesStore.getState().loadSpaceGamesProgress(),
+  recordGameResult: (game, payload) => useSpaceGamesStore.getState().recordGameResult(game, payload),
+  purchaseMechUpgrade: (key) => useSpaceGamesStore.getState().purchaseMechUpgrade(key),
+  purchaseMinerUpgrade: (key) => useSpaceGamesStore.getState().purchaseMinerUpgrade(key),
+  setMechPaint: (paint) => useSpaceGamesStore.getState().setMechPaint(paint),
+  setSanctuaryCustomization: (patch) => useSpaceGamesStore.getState().setSanctuaryCustomization(patch),
+  performCosmicPrestige: () => useSpaceGamesStore.getState().performCosmicPrestige(),
+  purchaseCosmicTalent: (key) => useSpaceGamesStore.getState().purchaseCosmicTalent(key),
+  purchaseWorkshopUpgrade: (game, key) => useSpaceGamesStore.getState().purchaseWorkshopUpgrade(game, key),
+  purchaseSanctuaryLotusItem: (itemId, costLotus) =>
+    useSpaceGamesStore.getState().purchaseSanctuaryLotusItem(itemId, costLotus),
+  resetGameProgress: () => useSpaceGamesStore.getState().resetGameProgress(),
+  setNextGenLabMode: (mode) => set({ nextGenLabMode: mode }),
+  setWebXrOpen: (open) => set({ webXrOpen: open }),
+  setCosmicPassportOpen: (open, tab) => usePassportStore.getState().setCosmicPassportOpen(open, tab),
+  setNightVisionRed: (enabled) => usePassportStore.getState().setNightVisionRed(enabled),
+  recordDiscoveredBody: (id) => usePassportStore.getState().recordDiscoveredBody(id),
+  setHarmonicesScale: (scale) => {
+    HarmonicesMundiSynth.getInstance().setScale(scale);
+    set({ harmonicesScale: scale });
   },
-  recordGameResult: (game, payload) =>
-    set((state) => {
-      const prev = state.gameProgress;
-      const next: SpaceGamesProgress = {
-        ...prev,
-        odysseyBestTime: { ...prev.odysseyBestTime },
-        odysseyBestRank: { ...prev.odysseyBestRank },
-        mechUpgrades: { ...prev.mechUpgrades },
-        minerUpgrades: { ...prev.minerUpgrades },
-      };
+  setDeepSpaceFleetOpen: (open) => set({ deepSpaceFleetOpen: open }),
+  setShowProbeTrails: (show) => set({ showProbeTrails: show }),
+  setSelectedProbeId: (id) => set({ selectedProbeId: id }),
+  setPovLockedProbeId: (id) => set({ povLockedProbeId: id }),
+  toggleTrojanKuiper: () => set((s) => ({ showTrojanKuiper: !s.showTrojanKuiper })),
+  toggleMagnetospheres: () => set((s) => ({ showMagnetospheres: !s.showMagnetospheres })),
+  setSelectedLandingSiteId: (id) => set({ selectedLandingSiteId: id }),
+  setAerostatBodyId: (id) => set({ aerostatBodyId: id }),
 
-      if (game === 'astro_survivor') {
-        if (typeof payload.score === 'number' && Number.isFinite(payload.score)) {
-          next.survivorBestScore = Math.max(prev.survivorBestScore, Math.floor(payload.score));
-        }
-        if (typeof payload.wave === 'number' && Number.isFinite(payload.wave)) {
-          next.survivorBestWave = Math.max(prev.survivorBestWave, Math.floor(payload.wave));
-        }
-      } else if (game === 'jetpack_odyssey' && payload.world) {
-        const w = payload.world;
-        if (typeof payload.timeSec === 'number' && Number.isFinite(payload.timeSec) && payload.timeSec > 0) {
-          const rounded = Math.round(payload.timeSec * 100) / 100;
-          const oldTime = prev.odysseyBestTime[w];
-          if (oldTime === null || rounded < oldTime) {
-            next.odysseyBestTime[w] = rounded;
-          }
-        }
-        if (payload.rank) {
-          const oldRank = prev.odysseyBestRank[w];
-          if (!oldRank || RANK_ORDER[payload.rank] > RANK_ORDER[oldRank]) {
-            next.odysseyBestRank[w] = payload.rank;
-          }
-        }
-      } else if (game === 'mech_arena') {
-        if (typeof payload.creditsEarned === 'number' && Number.isFinite(payload.creditsEarned) && payload.creditsEarned > 0) {
-          next.mechCredits = prev.mechCredits + Math.floor(payload.creditsEarned);
-        }
-        if (typeof payload.wave === 'number' && Number.isFinite(payload.wave)) {
-          next.mechBestWave = Math.max(prev.mechBestWave, Math.floor(payload.wave));
-        }
-      } else if (game === 'exo_miner') {
-        if (typeof payload.creditsEarned === 'number' && Number.isFinite(payload.creditsEarned) && payload.creditsEarned > 0) {
-          next.minerCredits = prev.minerCredits + Math.floor(payload.creditsEarned);
-        }
-        if (typeof payload.score === 'number' && Number.isFinite(payload.score)) {
-          next.minerBestScore = Math.max(prev.minerBestScore, Math.floor(payload.score));
-        }
-      } else if (game === 'zero_g_rescue') {
-        if (typeof payload.score === 'number' && Number.isFinite(payload.score)) {
-          next.rescueBestScore = Math.max(prev.rescueBestScore, Math.floor(payload.score));
-        }
-        if (payload.rank) {
-          const oldRank = prev.rescueBestRank;
-          if (!oldRank || RANK_ORDER[payload.rank] > RANK_ORDER[oldRank]) {
-            next.rescueBestRank = payload.rank;
-          }
-        }
-      }
+  setExoplanetSystemId: (id) => {
+    if (!VALID_EXOPLANET_SYSTEM_IDS.has(id)) return;
+    set({ exoplanetSystemId: id });
+  },
+  setEarthObservatoryId: (id) => {
+    if (!VALID_EARTH_OBSERVATORY_IDS.has(id)) return;
+    set({ earthObservatoryId: id });
+  },
+  setSkyCoordGridMode: (mode) => {
+    if (!VALID_SKY_COORD_GRID_MODES.has(mode)) return;
+    set({ skyCoordGridMode: mode });
+  },
+  setPrecessionYear: (year) =>
+    set({
+      precessionYear: Number.isFinite(year) ? Math.max(-13000, Math.min(15000, Math.round(year))) : 2000,
+    }),
+  setShowPrecessionTrail: (show) => set({ showPrecessionTrail: Boolean(show) }),
+  setGalaxyAtlasSelectedId: (id) => {
+    if (id !== null && !VALID_GALAXY_LANDMARK_IDS.has(id)) return;
+    set({ galaxyAtlasSelectedId: id });
+  },
+  setSlingshotPresetId: (id) => {
+    if (!VALID_SLINGSHOT_PRESET_IDS.has(id)) return;
+    set({ slingshotPresetId: id });
+  },
+  setSlingshotFlybyAltitudeRadii: (radii) =>
+    set({
+      slingshotFlybyAltitudeRadii: Number.isFinite(radii) ? Math.max(0.8, Math.min(25.0, radii)) : 4.0,
+    }),
+  setSlingshotTabActive: (active) => set({ slingshotTabActive: Boolean(active) }),
+  setWebXrTabletopPreview: (enabled) => set({ webXrTabletopPreview: Boolean(enabled) }),
+  setSpatialAudioEnabled: (enabled) => set({ spatialAudioEnabled: Boolean(enabled) }),
 
-      writeSpaceGamesStorage(next);
-      return { gameProgress: next };
-    }),
-  purchaseMechUpgrade: (key) => {
-    let success = false;
-    set((state) => {
-      const curLv = state.gameProgress.mechUpgrades[key];
-      if (curLv >= 5) return state;
-      const cost = getMechUpgradeCost(curLv);
-      if (state.gameProgress.mechCredits < cost) return state;
-      success = true;
-      const next: SpaceGamesProgress = {
-        ...state.gameProgress,
-        mechCredits: state.gameProgress.mechCredits - cost,
-        mechUpgrades: {
-          ...state.gameProgress.mechUpgrades,
-          [key]: curLv + 1,
-        },
-      };
-      writeSpaceGamesStorage(next);
-      return { gameProgress: next };
-    });
-    return success;
+  setSpacecraftSubMode: (mode) => {
+    if (!VALID_SPACECRAFT_SUB_MODES.has(mode)) return;
+    const normalized: SpacecraftInteriorSubMode =
+      mode === 'jwst_tma' || mode === 'jwst_optical_bench' ? 'jwst_tma' : 'iss_cupola';
+    set({ spacecraftSubMode: normalized, spacecraftInteriorMode: normalized });
   },
-  purchaseMinerUpgrade: (key) => {
-    let success = false;
-    set((state) => {
-      const curLv = state.gameProgress.minerUpgrades[key];
-      const maxLv = key === 'turrets' ? 3 : 5;
-      if (curLv >= maxLv) return state;
-      const cost = getMinerUpgradeCost(key, curLv);
-      if (state.gameProgress.minerCredits < cost) return state;
-      success = true;
-      const next: SpaceGamesProgress = {
-        ...state.gameProgress,
-        minerCredits: state.gameProgress.minerCredits - cost,
-        minerUpgrades: {
-          ...state.gameProgress.minerUpgrades,
-          [key]: curLv + 1,
-        },
-      };
-      writeSpaceGamesStorage(next);
-      return { gameProgress: next };
-    });
-    return success;
+  setSpacecraftInteriorMode: (mode) => {
+    if (!VALID_SPACECRAFT_SUB_MODES.has(mode)) return;
+    const normalized: SpacecraftInteriorSubMode =
+      mode === 'jwst_tma' || mode === 'jwst_optical_bench' ? 'jwst_tma' : 'iss_cupola';
+    set({ spacecraftSubMode: normalized, spacecraftInteriorMode: normalized });
   },
-  setMechPaint: (paint) =>
-    set((state) => {
-      if (!VALID_PAINTS.has(paint)) return state;
-      const next: SpaceGamesProgress = {
-        ...state.gameProgress,
-        mechPaint: paint,
-      };
-      writeSpaceGamesStorage(next);
-      return { gameProgress: next };
-    }),
-  resetGameProgress: () => {
-    const fresh = createDefaultSpaceGamesProgress();
-    writeSpaceGamesStorage(fresh);
-    set({ gameProgress: fresh });
+  setEdlMissionId: (id) => {
+    if (!VALID_EDL_MISSION_IDS.has(id)) return;
+    set({ edlMissionId: id });
   },
+  setCryoBioSubMode: (mode) => {
+    if (!VALID_CRYO_BIO_SUB_MODES.has(mode)) return;
+    set({ cryoBioSubMode: mode });
+  },
+  setCryoWorldId: (id) => {
+    if (!VALID_CRYO_WORLD_IDS.has(id)) return;
+    set({ cryoWorldId: id });
+  },
+  setMultiMessengerSubMode: (mode) => {
+    if (!VALID_MULTI_MESSENGER_SUB_MODES.has(mode)) return;
+    const normalized: MultiMessengerSubMode =
+      mode === 'gw_sky_triangulation'
+        ? 'gw_sky_triangulation'
+        : mode === 'icecube_neutrino'
+        ? 'icecube_neutrino'
+        : 'eht_vlbi';
+    set({ multiMessengerSubMode: normalized, multiMessengerMode: normalized });
+  },
+  setMultiMessengerMode: (mode) => {
+    if (!VALID_MULTI_MESSENGER_SUB_MODES.has(mode)) return;
+    const normalized: MultiMessengerSubMode =
+      mode === 'gw_sky_triangulation'
+        ? 'gw_sky_triangulation'
+        : mode === 'icecube_neutrino'
+        ? 'icecube_neutrino'
+        : 'eht_vlbi';
+    set({ multiMessengerSubMode: normalized, multiMessengerMode: normalized });
+  },
+  setCometBolideSubMode: (mode) => {
+    if (!VALID_COMET_BOLIDE_SUB_MODES.has(mode)) return;
+    const normalized: CometBolideSubMode =
+      mode === 'meteoroid_stream'
+        ? 'meteoroid_stream'
+        : mode === 'bolide_entry'
+        ? 'bolide_entry'
+        : 'comet_nucleus';
+    set({ cometBolideSubMode: normalized, cometBolideStage: normalized });
+  },
+  setCometBolideStage: (mode) => {
+    if (!VALID_COMET_BOLIDE_SUB_MODES.has(mode)) return;
+    const normalized: CometBolideSubMode =
+      mode === 'meteoroid_stream'
+        ? 'meteoroid_stream'
+        : mode === 'bolide_entry'
+        ? 'bolide_entry'
+        : 'comet_nucleus';
+    set({ cometBolideSubMode: normalized, cometBolideStage: normalized });
+  },
+  recordPassportBadge: (badgeId) => usePassportStore.getState().recordPassportBadge(badgeId),
+  recordPassportLab: (labId) => usePassportStore.getState().recordPassportLab(labId),
+  recordPassportSurface: (surfaceId) => usePassportStore.getState().recordPassportSurface(surfaceId),
 }));
+
+// Bidirectional Zustand synchronization between useAppStore and domain stores (R4)
+let syncingSpaceGames = false;
+useSpaceGamesStore.subscribe((state, prev) => {
+  if (syncingSpaceGames) return;
+  if (
+    state.activeSpaceGame === prev.activeSpaceGame &&
+    state.gameHubOpen === prev.gameHubOpen &&
+    state.gameProgress === prev.gameProgress
+  ) {
+    return;
+  }
+  syncingSpaceGames = true;
+  try {
+    useAppStore.setState({
+      activeSpaceGame: state.activeSpaceGame,
+      gameHubOpen: state.gameHubOpen,
+      gameProgress: state.gameProgress,
+    });
+  } finally {
+    syncingSpaceGames = false;
+  }
+});
+
+useAppStore.subscribe((state, prev) => {
+  if (syncingSpaceGames) return;
+  if (
+    state.activeSpaceGame === prev.activeSpaceGame &&
+    state.gameHubOpen === prev.gameHubOpen &&
+    state.gameProgress === prev.gameProgress
+  ) {
+    return;
+  }
+  syncingSpaceGames = true;
+  try {
+    useSpaceGamesStore.setState({
+      activeSpaceGame: state.activeSpaceGame,
+      gameHubOpen: state.gameHubOpen,
+      gameProgress: state.gameProgress,
+    });
+  } finally {
+    syncingSpaceGames = false;
+  }
+});
+
+let syncingPassport = false;
+usePassportStore.subscribe((state, prev) => {
+  if (syncingPassport) return;
+  if (
+    state.cosmicPassportOpen === prev.cosmicPassportOpen &&
+    state.cosmicPassportTab === prev.cosmicPassportTab &&
+    state.nightVisionRed === prev.nightVisionRed &&
+    state.discoveredBodies === prev.discoveredBodies &&
+    state.passportBadges === prev.passportBadges
+  ) {
+    return;
+  }
+  syncingPassport = true;
+  try {
+    useAppStore.setState({
+      cosmicPassportOpen: state.cosmicPassportOpen,
+      cosmicPassportTab: state.cosmicPassportTab,
+      nightVisionRed: state.nightVisionRed,
+      discoveredBodies: state.discoveredBodies,
+      passportBadges: state.passportBadges,
+    });
+  } finally {
+    syncingPassport = false;
+  }
+});
+
+useAppStore.subscribe((state, prev) => {
+  if (syncingPassport) return;
+  if (
+    state.cosmicPassportOpen === prev.cosmicPassportOpen &&
+    state.cosmicPassportTab === prev.cosmicPassportTab &&
+    state.nightVisionRed === prev.nightVisionRed &&
+    state.discoveredBodies === prev.discoveredBodies &&
+    state.passportBadges === prev.passportBadges
+  ) {
+    return;
+  }
+  syncingPassport = true;
+  try {
+    usePassportStore.setState({
+      cosmicPassportOpen: state.cosmicPassportOpen,
+      cosmicPassportTab: state.cosmicPassportTab,
+      nightVisionRed: state.nightVisionRed,
+      discoveredBodies: state.discoveredBodies,
+      passportBadges: state.passportBadges,
+    });
+  } finally {
+    syncingPassport = false;
+  }
+});

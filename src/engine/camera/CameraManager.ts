@@ -1,16 +1,42 @@
 import * as THREE from 'three';
-import { ActiveCosmicLab, ActiveSpaceGame, ActiveSurface, CameraMode, useAppStore } from '@/stores/useAppStore';
-import { CELESTIAL_BODIES } from '@/data/celestialData';
+import { ActiveCosmicLab, ActiveSpaceGame, AnyActiveSurface, CameraMode, useAppStore } from '@/stores/useAppStore';
+import {
+  CELESTIAL_BODIES,
+  computePerihelionOrbitPosition,
+} from '@/data/celestialData';
+import {
+  getNextGenModeMeta,
+  type NextGenLabModeId,
+} from '@/simulation/cosmic/AdvancedAstrophysicsEngine';
 import { SimulationClock } from '@/engine/simulation/SimulationClock';
 import { AudioManager } from '@/engine/audio/AudioManager';
-import { SpacecraftEphemeris } from '@/engine/ephemeris/SpacecraftEphemeris';
+import {
+  HISTORIC_PROBE_IDS,
+  type HistoricProbeId,
+  SpacecraftEphemeris,
+} from '@/engine/ephemeris/SpacecraftEphemeris';
+import { computeCometWorldPosition } from '@/data/cometCatalog';
+import { computeDwarfPlanetPosition } from '@/data/dwarfPlanetCatalog';
+import {
+  computeDwarfBodyOrBinaryPosition,
+  getExtendedDwarfProfile,
+} from '@/entities/DwarfPlanets/DwarfPlanetsLayer';
 import {
   computeHotspotWorldNormal,
   getPlanetaryEventById,
   getPlanetaryEvents,
+  latLonToLocalNormal,
   type PlanetaryEventArchetype,
   type PlanetaryEventFrameMode,
 } from '@/data/planetaryEventsData';
+import { computeJ2000VisualPosition } from '@/simulation/ephemeris/EphemerisJ2000Physics';
+import {
+  computeHyperionChaoticTumble,
+  computeJanusEpimetheusExchange,
+  computeMercurySpinState,
+  computeMoonLibration,
+} from '@/simulation/ephemeris/SpinResonancePhysics';
+import { usePlanetSandboxStore } from '@/stores/usePlanetSandboxStore';
 
 export interface CameraBookmark {
   id: string;
@@ -51,6 +77,7 @@ export class CameraManager {
   // Unified in-frame Bezier transition & live moving-body tracking state (zero dual-rAF desync!)
   public galaxyBlend = 0;
   private galaxyDesired = false;
+  private tabletopPreviewActive = false;
   private transitionStartGalaxyBlend = 0;
   private transitionTargetMode: CameraMode = 'ORBIT';
   private transitionActive = false;
@@ -69,6 +96,7 @@ export class CameraManager {
 
   // Scratch vectors for zero allocation
   private readonly tempVec = new THREE.Vector3();
+  private readonly tempEuler = new THREE.Euler();
   private readonly relCurScratch = new THREE.Vector3();
   private readonly relTgtScratch = new THREE.Vector3();
   private readonly issOrbitAxis = new THREE.Vector3(
@@ -124,6 +152,15 @@ export class CameraManager {
    */
   public getLiveBodyPosition(id: string, target = new THREE.Vector3()): THREE.Vector3 {
     const out = target;
+    if (HISTORIC_PROBE_IDS.includes(id as HistoricProbeId)) {
+      const simTime = SimulationClock.getInstance().simulationTime;
+      return SpacecraftEphemeris.getInstance().getHistoricProbePosition(
+        id as HistoricProbeId,
+        simTime,
+        out
+      );
+    }
+
     const data = CELESTIAL_BODIES[id];
     if (!data) {
       return out.set(0, 0, 0);
@@ -161,6 +198,43 @@ export class CameraManager {
       return SpacecraftEphemeris.getInstance().getVoyager2Position(out);
     }
 
+    if (data.type === 'comet') {
+      const simTime = SimulationClock.getInstance().simulationTime;
+      if (id === 'comet_67p') {
+        return computePerihelionOrbitPosition(data, simTime, out);
+      }
+      return computeCometWorldPosition(id, simTime, out);
+    }
+
+    if (data.type === 'dwarf_planet') {
+      const simTime = SimulationClock.getInstance().simulationTime;
+      const sandbox = usePlanetSandboxStore.getState();
+      const profile = getExtendedDwarfProfile(id);
+      if (profile) {
+        computeDwarfBodyOrBinaryPosition(
+          profile,
+          simTime,
+          sandbox.j2000EpochEnabled,
+          sandbox.epochYear,
+          sandbox.epochDayOfYear,
+          out,
+          undefined,
+          undefined,
+          sandbox.bodies[id]?.orbitalDistanceScale ?? 1.0
+        );
+        return out;
+      }
+      if (id === 'dwarf_sedna') {
+        return computePerihelionOrbitPosition(data, simTime, out);
+      }
+      return computeDwarfPlanetPosition(id, simTime, out) ?? out.set(0, 0, 0);
+    }
+
+    if (data.type === 'asteroid') {
+      const simTime = SimulationClock.getInstance().simulationTime;
+      return computePerihelionOrbitPosition(data, simTime, out);
+    }
+
     if (data.type === 'constellation') {
       const raRad = THREE.MathUtils.degToRad((data.raHours ?? 0) * 15.0);
       const decRad = THREE.MathUtils.degToRad(data.decDeg ?? 0);
@@ -172,31 +246,67 @@ export class CameraManager {
       );
     }
 
-    // Hierarchical Moon Position relative to parent planet
+    // Hierarchical Moon Position relative to parent planet (matching Planet.tsx 100%)
     if (data.type === 'moon' && data.parentPlanetId) {
       const parentPos = this.getLiveBodyPosition(data.parentPlanetId, this.parentScratch);
+      const parentData = CELESTIAL_BODIES[data.parentPlanetId];
       const simTime = SimulationClock.getInstance().simulationTime;
-      const moonOffset = SimulationClock.calculateOrbitPosition(
+      const sandbox = usePlanetSandboxStore.getState();
+      const distScale = sandbox.bodies[id]?.orbitalDistanceScale ?? 1.0;
+      const daysSinceJ2000 = (sandbox.epochYear - 2000) * 365.25 + simTime * 5.0;
+      let visualDist = data.visualDistance * distScale;
+      let phaseOffset = data.initialPhase ?? 0.0;
+      if (id === 'janus' || id === 'epimetheus') {
+        const exchange = computeJanusEpimetheusExchange(daysSinceJ2000);
+        visualDist *= id === 'janus' ? exchange.janusRadiusScale : exchange.epimetheusRadiusScale;
+        phaseOffset +=
+          id === 'janus' ? exchange.janusPhaseOffsetRad : exchange.epimetheusPhaseOffsetRad;
+      }
+      SimulationClock.calculateOrbitPosition(
         {
-          distance: data.visualDistance,
+          distance: visualDist,
           speed: data.orbitalSpeed,
-          eccentricity: 0.02,
-          inclinationDeg: data.orbitalInclinationDeg ?? 1.5
+          eccentricity: data.eccentricity ?? 0.02,
+          inclinationDeg: data.orbitalInclinationDeg ?? 1.5,
+          initialPhase: phaseOffset,
         },
         simTime,
         out
       );
-      return moonOffset.add(parentPos);
+      const parentTiltDeg =
+        sandbox.bodies[data.parentPlanetId]?.axialTiltDeg ?? parentData?.axialTiltDeg ?? 0;
+      if (parentTiltDeg !== 0) {
+        const tiltRad = THREE.MathUtils.degToRad(parentTiltDeg);
+        const cosT = Math.cos(tiltRad);
+        const sinT = Math.sin(tiltRad);
+        const y = out.y * cosT - out.z * sinT;
+        const z = out.y * sinT + out.z * cosT;
+        out.y = y;
+        out.z = z;
+      }
+      return out.add(parentPos);
     }
 
-    // Primary Planetary Orbit around Sun
+    // Primary Planetary Orbit around Sun (matching Planet.tsx 100%)
     const simTime = SimulationClock.getInstance().simulationTime;
+    const sandbox = usePlanetSandboxStore.getState();
+    const distScale = sandbox.bodies[id]?.orbitalDistanceScale ?? 1.0;
+    if (sandbox.j2000EpochEnabled) {
+      return computeJ2000VisualPosition(
+        id,
+        sandbox.epochYear,
+        sandbox.epochDayOfYear + simTime * 5.0,
+        data.visualDistance * distScale,
+        out
+      );
+    }
     return SimulationClock.calculateOrbitPosition(
       {
-        distance: data.visualDistance,
+        distance: data.visualDistance * distScale,
         speed: data.orbitalSpeed,
-        eccentricity: data.type === 'rocky' ? 0.04 : 0.01,
-        inclinationDeg: data.orbitalInclinationDeg ?? 0.0
+        eccentricity: data.eccentricity ?? (data.type === 'rocky' ? 0.04 : 0.01),
+        inclinationDeg: data.orbitalInclinationDeg ?? 0.0,
+        initialPhase: data.initialPhase ?? 0.0,
       },
       simTime,
       out
@@ -214,15 +324,20 @@ export class CameraManager {
     if (store.activeSurface !== 'none') return 2.0;
     if (store.inExoSystem) return 5.0;
     if (this.state === 'GALAXY') return 80;
+    if (store.webXrTabletopPreview || this.tabletopPreviewActive) return 0.5;
     if (this.activeFocusId === 'blackhole') return 35;
     if (this.activeFocusId === 'pulsar') return 15;
     if (this.activeFocusId === 'iss') return 0.35;
     if (this.activeFocusId === 'jwst') return 0.35;
     if (this.activeFocusId === 'voyager1' || this.activeFocusId === 'voyager2') return 2.0;
+    if (this.activeFocusId && HISTORIC_PROBE_IDS.includes(this.activeFocusId as HistoricProbeId)) {
+      return 1.6;
+    }
     if (!this.activeFocusId && store.targetId?.startsWith('constellation_')) return 0.8;
     if (!this.activeFocusId || this.activeFocusId === 'sun') return 25;
     const body = CELESTIAL_BODIES[this.activeFocusId];
     if (!body) return 10;
+    if (body.type === 'comet') return 3.5;
     return Math.max(body.visualRadius * 1.6, 2.0);
   }
 
@@ -234,6 +349,7 @@ export class CameraManager {
     if (store.activeSurface !== 'none') return 48.0;
     if (store.inExoSystem) return 140.0;
     if (this.state === 'GALAXY') return 1200;
+    if (store.webXrTabletopPreview || this.tabletopPreviewActive) return 30.0;
     if (this.activeFocusId === 'blackhole') return 600;
     if (this.activeFocusId === 'pulsar') return 350;
     if (this.activeFocusId === 'iss' || this.activeFocusId === 'jwst') return 30.0;
@@ -241,6 +357,7 @@ export class CameraManager {
     if (!this.activeFocusId || this.activeFocusId === 'sun') return 3000;
     const body = CELESTIAL_BODIES[this.activeFocusId];
     if (!body) return 1500;
+    if (body.type === 'comet') return 420;
     return Math.max(body.visualRadius * 40, 450);
   }
 
@@ -304,6 +421,40 @@ export class CameraManager {
   }
 
   /**
+   * Frames the Desktop WebXR Tabletop preview pedestal cleanly or restores Solar System overview when disabled.
+   */
+  public setTabletopPreviewMode(active: boolean, elevationM: number = 0.85): void {
+    this.tabletopPreviewActive = active;
+    if (active) {
+      this.cancelActiveTransition();
+      this.exitGalaxyMode(true);
+      this.activeFocusId = null;
+      this.state = 'ORBIT';
+      useAppStore.getState().setCameraMode('ORBIT');
+      this.setFov(50);
+
+      const safeElev = Number.isFinite(elevationM) ? Math.max(0.3, Math.min(1.8, elevationM)) : 0.85;
+      const previewPos = new THREE.Vector3(2.4, safeElev + 1.6, 1.5);
+      const previewTarget = new THREE.Vector3(0, safeElev, -1.1);
+      this.applyImmediateOrbitPose(previewPos, previewTarget);
+      return;
+    }
+
+    const store = useAppStore.getState();
+    if (
+      store.activeCosmicLab === 'none' &&
+      store.activeSurface === 'none' &&
+      store.activeEventSurfaceId === null &&
+      store.activeSpaceGame === 'none' &&
+      !store.inExoSystem &&
+      this.activeScenario === 'none' &&
+      this.state !== 'GALAXY'
+    ) {
+      this.flyToSolarSystemOverview();
+    }
+  }
+
+  /**
    * Yields camera ownership to an active 3D Space Game scene with clean horizon & energetic 56° FOV.
    */
   public setSpaceGameMode(game: ActiveSpaceGame): void {
@@ -315,6 +466,7 @@ export class CameraManager {
       return;
     }
 
+    this.tabletopPreviewActive = false;
     this.cancelActiveTransition();
     this.exitGalaxyMode(true);
     this.activeFocusId = null;
@@ -330,9 +482,10 @@ export class CameraManager {
   /**
    * Switches camera to ground surface view for Mars, Moon, Europa, or Titan exploration.
    */
-  public setSurfaceMode(surface: ActiveSurface): void {
+  public setSurfaceMode(surface: AnyActiveSurface): void {
     if (surface === 'none') return;
 
+    this.tabletopPreviewActive = false;
     this.cancelActiveTransition();
     this.exitGalaxyMode(true);
     this.setFov(50);
@@ -349,6 +502,18 @@ export class CameraManager {
         ? new THREE.Vector3(0, 3.0, 15.5)
         : surface === 'titan'
         ? new THREE.Vector3(0, 2.8, 15.0)
+        : surface === 'venus'
+        ? new THREE.Vector3(0, 3.4, 16.5)
+        : surface === 'io'
+        ? new THREE.Vector3(0, 3.6, 17.0)
+        : surface === 'enceladus'
+        ? new THREE.Vector3(0, 3.1, 15.8)
+        : surface === 'pluto'
+        ? new THREE.Vector3(0, 3.0, 16.0)
+        : surface === 'mercury'
+        ? new THREE.Vector3(0, 2.9, 15.2)
+        : surface === 'triton'
+        ? new THREE.Vector3(0, 3.0, 15.6)
         : new THREE.Vector3(0, 2.5, 14);
 
     if (this.camera) {
@@ -384,6 +549,7 @@ export class CameraManager {
       return;
     }
 
+    this.tabletopPreviewActive = false;
     this.cancelActiveTransition();
     this.exitGalaxyMode(true);
     this.activeFocusId = null;
@@ -431,6 +597,76 @@ export class CameraManager {
     } else if (lab === 'kessler_leo') {
       startPos = new THREE.Vector3(0, 6.8, 20.6);
       destTarget = new THREE.Vector3(0, -0.85, 0);
+    } else if (lab === 'magnetar_frb') {
+      startPos = new THREE.Vector3(0, 7.5, 22.5);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'lagrange_trojans') {
+      startPos = new THREE.Vector3(0, 15.5, 21.0);
+      destTarget = new THREE.Vector3(0, -0.6, 0);
+    } else if (lab === 'kirkwood_yarkovsky') {
+      startPos = new THREE.Vector3(0, 14.8, 22.5);
+      destTarget = new THREE.Vector3(0, -0.5, 0);
+    } else if (lab === 'heliosphere_voyager') {
+      startPos = new THREE.Vector3(4.5, 11.5, 25.5);
+      destTarget = new THREE.Vector3(-1.5, 0, 0);
+    } else if (lab === 'kilonova_rprocess') {
+      startPos = new THREE.Vector3(0, 8.2, 22.0);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'quasar_agn_jet') {
+      startPos = new THREE.Vector3(0, 7.0, 24.0);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'roche_tidal_rings') {
+      startPos = new THREE.Vector3(0, 10.5, 18.5);
+      destTarget = new THREE.Vector3(0, -0.4, 0);
+    } else if (lab === 'dark_matter_halo') {
+      startPos = new THREE.Vector3(0, 15.5, 24.5);
+      destTarget = new THREE.Vector3(0, -0.6, 0);
+    } else if (lab === 'laniakea_cosmic_web') {
+      const tier = useAppStore.getState().laniakeaScaleTier;
+      if (tier === 'local_group') {
+        startPos = new THREE.Vector3(0, 5.2, 10.5);
+      } else if (tier === 'cosmic_web_bao') {
+        startPos = new THREE.Vector3(0, 16.5, 31.0);
+      } else if (tier === 'cmb_horizon') {
+        startPos = new THREE.Vector3(0, 20.0, 39.0);
+      } else {
+        startPos = new THREE.Vector3(0, 11.5, 22.0);
+      }
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'stellar_parallax_3d') {
+      startPos = new THREE.Vector3(0, 6.5, 22.0);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'next_gen_astrophysics') {
+      const meta = getNextGenModeMeta(useAppStore.getState().nextGenLabMode);
+      startPos = new THREE.Vector3(...meta.cameraPose.position);
+      destTarget = new THREE.Vector3(...meta.cameraPose.target);
+    } else if (lab === 'exoplanet_atlas') {
+      startPos = new THREE.Vector3(0, 9.5, 22.0);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'earth_observatory') {
+      startPos = new THREE.Vector3(0, 4.2, 22.0);
+      destTarget = new THREE.Vector3(0, 7.5, -12.0);
+    } else if (lab === 'spacecraft_interiors') {
+      const sub = useAppStore.getState().spacecraftSubMode;
+      if (sub === 'jwst_tma') {
+        startPos = new THREE.Vector3(9.5, 4.2, 10.5);
+        destTarget = new THREE.Vector3(0, 0.2, 0.8);
+      } else {
+        startPos = new THREE.Vector3(4.5, 2.2, 6.2);
+        destTarget = new THREE.Vector3(0, -0.5, -0.4);
+      }
+    } else if (lab === 'edl_descent') {
+      startPos = new THREE.Vector3(14.0, 14.0, 24.0);
+      destTarget = new THREE.Vector3(0, 5.5, 0);
+    } else if (lab === 'subsurface_cryo_ocean') {
+      startPos = new THREE.Vector3(0, 3.2, 18.5);
+      destTarget = new THREE.Vector3(0, 0.2, 0);
+    } else if (lab === 'multi_messenger') {
+      startPos = new THREE.Vector3(0, 5.2, 14.5);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'comet_bolide') {
+      startPos = new THREE.Vector3(0, 4.5, 15.5);
+      destTarget = new THREE.Vector3(0, 0, 0);
     }
 
     this.applyImmediateOrbitPose(startPos, destTarget);
@@ -468,6 +704,76 @@ export class CameraManager {
         startPos = new THREE.Vector3(0, 0.2, 18.5);
         destTarget = new THREE.Vector3(0, 0, 0);
       }
+    } else if (lab === 'kirkwood_yarkovsky') {
+      if (subView === 'thermal_asteroid') {
+        startPos = new THREE.Vector3(0, 3.2, 12.8);
+        destTarget = new THREE.Vector3(0, 0, 0);
+      } else {
+        startPos = new THREE.Vector3(0, 14.8, 22.5);
+        destTarget = new THREE.Vector3(0, -0.5, 0);
+      }
+    } else if (lab === 'laniakea_cosmic_web') {
+      if (subView === 'local_group') {
+        startPos = new THREE.Vector3(0, 5.2, 10.5);
+      } else if (subView === 'cosmic_web_bao') {
+        startPos = new THREE.Vector3(0, 16.5, 31.0);
+      } else if (subView === 'cmb_horizon') {
+        startPos = new THREE.Vector3(0, 20.0, 39.0);
+      } else {
+        startPos = new THREE.Vector3(0, 11.5, 22.0);
+      }
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'next_gen_astrophysics') {
+      const meta = getNextGenModeMeta(subView as NextGenLabModeId);
+      startPos = new THREE.Vector3(...meta.cameraPose.position);
+      destTarget = new THREE.Vector3(...meta.cameraPose.target);
+    } else if (lab === 'exoplanet_atlas') {
+      startPos = new THREE.Vector3(0, 9.5, 22.0);
+      destTarget = new THREE.Vector3(0, 0, 0);
+    } else if (lab === 'earth_observatory') {
+      startPos = new THREE.Vector3(0, 4.2, 22.0);
+      destTarget = new THREE.Vector3(0, 7.5, -12.0);
+    } else if (lab === 'spacecraft_interiors') {
+      if (subView === 'jwst_tma' || subView === 'jwst_optical_bench') {
+        startPos = new THREE.Vector3(9.5, 4.2, 10.5);
+        destTarget = new THREE.Vector3(0, 0.2, 0.8);
+      } else {
+        startPos = new THREE.Vector3(4.5, 2.2, 6.2);
+        destTarget = new THREE.Vector3(0, -0.5, -0.4);
+      }
+    } else if (lab === 'edl_descent') {
+      startPos = new THREE.Vector3(14.0, 14.0, 24.0);
+      destTarget = new THREE.Vector3(0, 5.5, 0);
+    } else if (lab === 'subsurface_cryo_ocean') {
+      if (subView === 'jwst_transmission_retrieval') {
+        startPos = new THREE.Vector3(0, 2.2, 12.5);
+        destTarget = new THREE.Vector3(0, 1.2, -2.5);
+      } else {
+        startPos = new THREE.Vector3(0, 3.2, 18.5);
+        destTarget = new THREE.Vector3(0, 0.2, 0);
+      }
+    } else if (lab === 'multi_messenger') {
+      if (subView === 'icecube_neutrino') {
+        startPos = new THREE.Vector3(7.5, 4.8, 12.0);
+        destTarget = new THREE.Vector3(0, -0.4, 0);
+      } else if (subView === 'gw_sky_triangulation') {
+        startPos = new THREE.Vector3(0, 6.0, 15.5);
+        destTarget = new THREE.Vector3(0, 0, 0);
+      } else {
+        startPos = new THREE.Vector3(0, 5.2, 14.5);
+        destTarget = new THREE.Vector3(0, 0, 0);
+      }
+    } else if (lab === 'comet_bolide') {
+      if (subView === 'bolide_entry') {
+        startPos = new THREE.Vector3(0, 5.5, 16.5);
+        destTarget = new THREE.Vector3(-1.0, 0.5, 0);
+      } else if (subView === 'meteoroid_stream') {
+        startPos = new THREE.Vector3(0, 12.0, 16.0);
+        destTarget = new THREE.Vector3(0, 0, 0);
+      } else {
+        startPos = new THREE.Vector3(0, 4.5, 15.5);
+        destTarget = new THREE.Vector3(0, 0, 0);
+      }
     } else {
       return;
     }
@@ -476,6 +782,16 @@ export class CameraManager {
     this.activeFocusId = null;
     this.state = 'ORBIT';
     this.applyImmediateOrbitPose(startPos, destTarget);
+  }
+
+  public applyOrbitPose(pos: readonly [number, number, number], tgt: readonly [number, number, number]): void {
+    this.cancelActiveTransition();
+    this.activeFocusId = null;
+    this.state = 'ORBIT';
+    this.applyImmediateOrbitPose(
+      new THREE.Vector3(pos[0], pos[1], pos[2]),
+      new THREE.Vector3(tgt[0], tgt[1], tgt[2])
+    );
   }
 
   private applyImmediateOrbitPose(startPos: THREE.Vector3, destTarget: THREE.Vector3): void {
@@ -1167,7 +1483,8 @@ export class CameraManager {
       return;
     }
 
-    if (id === 'iss' || id === 'jwst' || id === 'voyager1' || id === 'voyager2') {
+    const isHistoricProbe = HISTORIC_PROBE_IDS.includes(id as HistoricProbeId);
+    if (id === 'iss' || id === 'jwst' || id === 'voyager1' || id === 'voyager2' || isHistoricProbe) {
       this.activeFocusId = id;
       const targetPos = this.getLiveBodyPosition(id).clone();
       const horizLen = Math.hypot(targetPos.x, targetPos.z) || 1;
@@ -1185,8 +1502,8 @@ export class CameraManager {
         safeDistance = 0.43;
         this.computeJWSTHeroOffset(safeDistance, relOffset);
       } else {
-        // Voyager 1 & 2: sunward (+toSun) 3/4 angle framing 100% of dish, 10-sided bus, RTG & Astromast booms
-        safeDistance = 8.4;
+        // Voyager 1 & 2 and historic probes: sunward 3/4 framing
+        safeDistance = isHistoricProbe ? 4.8 : 8.4;
         relOffset
           .set(toSunX * 0.68 + rightX * 0.64, 0.18, toSunZ * 0.68 + rightZ * 0.64)
           .normalize()
@@ -1217,7 +1534,10 @@ export class CameraManager {
 
     this.activeFocusId = id;
     const targetPos = this.getLiveBodyPosition(id).clone();
-    const safeDistance = Math.max(data.visualRadius * 3.35, data.type === 'moon' ? 4.2 : 11.5);
+    const safeDistance =
+      data.type === 'comet'
+        ? 14.5
+        : Math.max(data.visualRadius * 3.35, data.type === 'moon' ? 4.2 : 11.5);
 
     // Cinema 3/4 sunlit crescent/gibbous phase angle (eliminates 80% dark nightside & inner-system moon photobombs!)
     const horizLen = Math.hypot(targetPos.x, targetPos.z);
@@ -1360,6 +1680,179 @@ export class CameraManager {
   }
 
   /**
+   * Computes live world-space outward normal for any (latDeg, lonDeg) matching Planet.tsx's
+   * exact spinSurfaceGroupRef (Mercury 3:2, Moon optical libration, Hyperion tumble, eyeball lock)
+   * and tiltGroupRef axial tilt.
+   */
+  private computeLiveBodySurfaceNormal(
+    bodyId: string,
+    latDeg: number,
+    lonDeg: number,
+    bodyWorldPos: THREE.Vector3,
+    out: THREE.Vector3
+  ): THREE.Vector3 {
+    latLonToLocalNormal(latDeg, lonDeg, out);
+    const body = CELESTIAL_BODIES[bodyId];
+    if (!body) return out;
+
+    const simTime = SimulationClock.getInstance().simulationTime;
+    const sandbox = usePlanetSandboxStore.getState();
+    const override = sandbox.bodies[bodyId];
+    const daysSinceJ2000 = (sandbox.epochYear - 2000) * 365.25 + simTime * 5.0;
+
+    if (override?.eyeballSpinLocked) {
+      const sunX = -bodyWorldPos.x;
+      const sunZ = -bodyWorldPos.z;
+      const rotY = Math.atan2(sunX, sunZ);
+      out.applyAxisAngle(this.hotspotUpScratch, rotY);
+    } else if (bodyId === 'mercury') {
+      const spin = computeMercurySpinState(daysSinceJ2000, body.eccentricity);
+      out.applyAxisAngle(this.hotspotUpScratch, spin.siderealRotationRad);
+    } else if (bodyId === 'moon') {
+      const lib = computeMoonLibration(daysSinceJ2000);
+      const rotY = SimulationClock.calculateRotationAngle(body.rotationSpeed, simTime) + lib.longitudeRad;
+      this.tempEuler.set(lib.latitudeRad, rotY, 0, 'XYZ');
+      out.applyEuler(this.tempEuler);
+    } else if (bodyId === 'hyperion') {
+      const tumble = computeHyperionChaoticTumble(daysSinceJ2000);
+      this.tempEuler.set(tumble.pitchRad, tumble.yawRad, tumble.rollRad, 'XYZ');
+      out.applyEuler(this.tempEuler);
+    } else {
+      const rotY = SimulationClock.calculateRotationAngle(
+        body.rotationSpeed * (override?.rotationRateScale ?? 1.0),
+        simTime
+      );
+      out.applyAxisAngle(this.hotspotUpScratch, rotY);
+    }
+
+    const effectiveTiltDeg = override ? override.axialTiltDeg : body.axialTiltDeg;
+    const tiltRad = THREE.MathUtils.degToRad(effectiveTiltDeg || 0);
+    if (Math.abs(tiltRad) > 1e-6) {
+      out.applyAxisAngle(this.hotspotAltUpScratch, tiltRad);
+    }
+
+    return out.normalize();
+  }
+
+  /**
+   * Smoothly flies the camera onto any planetocentric (latDeg, lonDeg) coordinate on a body
+   * (used by IAU Planetary Atlas click-to-fly even when no surface event exists on that world).
+   */
+  public focusLatLonOnBody(
+    bodyId: string,
+    latDeg: number,
+    lonDeg: number,
+    options?: {
+      distanceMultiplier?: number;
+      onComplete?: () => void;
+    }
+  ): void {
+    if (!this.camera) return;
+    if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) return;
+    const data = CELESTIAL_BODIES[bodyId];
+    if (!data) return;
+
+    this.activeFocusId = bodyId;
+    useAppStore.getState().setTargetId(bodyId);
+
+    const minDist = bodyId === 'sun' ? 25 : Math.max(data.visualRadius * 1.65, 2.2);
+    const mult =
+      options?.distanceMultiplier !== undefined &&
+      Number.isFinite(options.distanceMultiplier) &&
+      options.distanceMultiplier > 0
+        ? options.distanceMultiplier
+        : 2.85;
+    const safeDistance = Math.max(data.visualRadius * mult, minDist);
+    const targetPos = this.getLiveBodyPosition(bodyId, this.orbitFocusPos).clone();
+    this.computeLiveBodySurfaceNormal(bodyId, latDeg, lonDeg, targetPos, this.hotspotNormalScratch);
+
+    const refUp =
+      Math.abs(this.hotspotNormalScratch.y) > 0.92 ? this.hotspotAltUpScratch : this.hotspotUpScratch;
+    this.hotspotTangentScratch.crossVectors(refUp, this.hotspotNormalScratch);
+    if (this.hotspotTangentScratch.lengthSq() > 1e-6) {
+      this.hotspotTangentScratch.normalize();
+    } else {
+      this.hotspotTangentScratch.set(1, 0, 0);
+    }
+
+    const relOffset = new THREE.Vector3()
+      .copy(this.hotspotNormalScratch)
+      .multiplyScalar(0.94)
+      .addScaledVector(this.hotspotTangentScratch, 0.28)
+      .addScaledVector(refUp, 0.14)
+      .normalize()
+      .multiplyScalar(safeDistance);
+    const destPos = targetPos.clone().add(relOffset);
+
+    this.flyTo(
+      destPos,
+      targetPos,
+      1.75,
+      () => {
+        this.targetDistance = safeDistance;
+        this.targetSpherical.radius = safeDistance;
+        this.spherical.radius = safeDistance;
+        options?.onComplete?.();
+      },
+      bodyId,
+      relOffset
+    );
+  }
+
+  /**
+   * Locks the camera at a specific spacecraft Sun-Target-Observer phase angle (0° opposition,
+   * 90° quadrature terminator relief, 165° backlit crescent/haze).
+   */
+  public lockPhaseAngleDeg(
+    bodyId: string,
+    phaseDeg: number,
+    onComplete?: () => void
+  ): void {
+    if (!this.camera) return;
+    const data = CELESTIAL_BODIES[bodyId];
+    if (!data) return;
+
+    const clampedPhase = Math.max(0, Math.min(175, Number.isFinite(phaseDeg) ? phaseDeg : 45));
+    this.activeFocusId = bodyId;
+    useAppStore.getState().setTargetId(bodyId);
+
+    const targetPos = this.getLiveBodyPosition(bodyId, this.orbitFocusPos).clone();
+    const safeDistance = Math.max(data.visualRadius * 3.25, data.type === 'moon' ? 4.2 : 10.5);
+
+    const toSunX = bodyId === 'sun' ? 1 : -targetPos.x;
+    const toSunZ = bodyId === 'sun' ? 0 : -targetPos.z;
+    const horiz = Math.hypot(toSunX, toSunZ) || 1;
+    const ux = toSunX / horiz;
+    const uz = toSunZ / horiz;
+
+    const phaseRad = THREE.MathUtils.degToRad(clampedPhase);
+    const cosP = Math.cos(phaseRad);
+    const sinP = Math.sin(phaseRad);
+    // Rotate sunward vector around +Y by phaseRad and add subtle elevation for rings/poles
+    const dir = new THREE.Vector3(
+      ux * cosP - uz * sinP,
+      0.16 + 0.14 * Math.sin(phaseRad * 0.5),
+      ux * sinP + uz * cosP
+    ).normalize();
+    const relOffset = dir.multiplyScalar(safeDistance);
+    const destPos = targetPos.clone().add(relOffset);
+
+    this.flyTo(
+      destPos,
+      targetPos,
+      1.6,
+      () => {
+        this.targetDistance = safeDistance;
+        this.targetSpherical.radius = safeDistance;
+        this.spherical.radius = safeDistance;
+        onComplete?.();
+      },
+      bodyId,
+      relOffset
+    );
+  }
+
+  /**
    * Fly to Supermassive Black Hole ("Gargantua") in deep space.
    */
   public flyToBlackHole(onComplete?: () => void): void {
@@ -1399,6 +1892,7 @@ export class CameraManager {
    * Fly to Solar System full panoramic overview.
    */
   public flyToSolarSystemOverview(onComplete?: () => void): void {
+    this.tabletopPreviewActive = false;
     this.activeFocusId = 'sun';
     const overviewPos = new THREE.Vector3(0, 160, 210);
     const overviewTarget = new THREE.Vector3(0, 0, 0);
@@ -1417,6 +1911,7 @@ export class CameraManager {
    * Fly to Galaxy overview vantage point with continuous zero-flash crossfade.
    */
   public flyToGalaxyView(onComplete?: () => void): void {
+    this.tabletopPreviewActive = false;
     this.activeFocusId = null;
     const galaxyPos = new THREE.Vector3(0, 260, 390);
     const galaxyTarget = new THREE.Vector3(0, 0, 0);
@@ -1438,6 +1933,45 @@ export class CameraManager {
         this.targetDistance = 468;
         this.targetSpherical.radius = 468;
         this.spherical.radius = 468;
+        onComplete?.();
+      },
+      null,
+      undefined,
+      'GALAXY'
+    );
+  }
+
+  /**
+   * Smoothly locks camera onto a Milky Way landmark while preserving GALAXY mode & galaxyBlend.
+   */
+  public flyToGalaxyLandmark(
+    pos: readonly [number, number, number] | THREE.Vector3,
+    onComplete?: () => void
+  ): void {
+    this.activeFocusId = null;
+    const lx = Array.isArray(pos) ? pos[0] : (pos as THREE.Vector3).x;
+    const ly = Array.isArray(pos) ? pos[1] : (pos as THREE.Vector3).y;
+    const lz = Array.isArray(pos) ? pos[2] : (pos as THREE.Vector3).z;
+    const destTarget = new THREE.Vector3(lx, ly, lz);
+    const destPos = new THREE.Vector3(lx + 42, ly + 46, lz + 68);
+
+    if (!this.camera) {
+      this.galaxyDesired = true;
+      this.galaxyBlend = 1;
+      this.state = 'GALAXY';
+      useAppStore.getState().setCameraMode('GALAXY');
+      onComplete?.();
+      return;
+    }
+
+    this.flyTo(
+      destPos,
+      destTarget,
+      1.8,
+      () => {
+        this.targetDistance = 92;
+        this.targetSpherical.radius = 92;
+        this.spherical.radius = 92;
         onComplete?.();
       },
       null,

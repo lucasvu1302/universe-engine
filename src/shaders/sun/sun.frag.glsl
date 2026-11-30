@@ -4,6 +4,10 @@ uniform float uTime;
 uniform vec3 uCameraPosition;
 uniform vec3 uColorCore;
 uniform vec3 uColorRim;
+uniform float uChannelIndex;
+uniform float uHalePolarity;
+uniform float uCycleActivity;
+uniform float uActiveLatRad;
 
 varying vec3 vNormal;
 varying vec3 vPosition;
@@ -125,14 +129,35 @@ float plasmaGranulation(vec3 p, float t) {
   return clamp(cell * 0.75 + micro + meso + 0.15, 0.0, 1.0);
 }
 
-// Procedural Sunspots with Umbra, Penumbra, and magnetic Faculae
-float getSunspots(vec3 norm, float t, out float faculae) {
-  // Sunspots concentrated in mid-latitudes (between 10° and 35°)
-  float lat = abs(norm.y);
-  float activeZone = smoothstep(0.12, 0.28, lat) * (1.0 - smoothstep(0.48, 0.72, lat));
+// Latitudinal differential rotation shear (25.05 d equator -> 34.4 d poles)
+vec3 applyDifferentialShear(vec3 p, float t) {
+  float sinLat = clamp(p.y, -1.0, 1.0);
+  float relOmega = 1.0 - 0.2718 * sinLat * sinLat;
+  float angle = t * 0.08 * (relOmega - 0.86);
+  float c = cos(angle);
+  float s = sin(angle);
+  return vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+}
+
+// Butterfly active latitude envelope driven by uActiveLatRad and uCycleActivity
+float getButterflyEnvelope(float absLatY) {
+  float centerSin = clamp(sin(uActiveLatRad > 0.01 ? uActiveLatRad : 0.35), 0.10, 0.55);
+  float dist = abs(absLatY - centerSin);
+  float activity = clamp(uCycleActivity > 0.001 ? uCycleActivity : 0.65, 0.15, 1.0);
+  return exp(-(dist * dist) / 0.018) * activity;
+}
+
+// Procedural Sunspots with Umbra, Penumbra, magnetic Faculae, and Bipolar Flux
+float getSunspots(vec3 norm, float t, out float faculae, out float bipoleField) {
+  float absLat = abs(norm.y);
+  float activeZone = max(
+    smoothstep(0.12, 0.28, absLat) * (1.0 - smoothstep(0.48, 0.72, absLat)) * 0.55,
+    getButterflyEnvelope(absLat)
+  );
 
   if (activeZone < 0.01) {
     faculae = 0.0;
+    bipoleField = 0.0;
     return 1.0;
   }
 
@@ -141,12 +166,20 @@ float getSunspots(vec3 norm, float t, out float faculae) {
   float spotNoise = snoise(vec3(spotCoord, norm.y * 5.0, norm.z * 3.5));
 
   // Sunspot Umbra (dark magnetic core) and Penumbra (striated rim)
-  float spotMask = smoothstep(0.68, 0.88, spotNoise) * activeZone;
-  float umbra = smoothstep(0.78, 0.92, spotNoise) * activeZone;
+  float spotMask = smoothstep(0.66, 0.87, spotNoise) * activeZone;
+  float umbra = smoothstep(0.76, 0.91, spotNoise) * activeZone;
 
   // Faculae (bright hot magnetic plages crackling around the spots)
   float faculaeNoise = snoise(norm * 14.0 + vec3(t * 0.1));
   faculae = smoothstep(0.45, 0.82, faculaeNoise) * activeZone * (1.0 - umbra) * 1.2;
+
+  // Hale Law bipolar active region pair (leading vs trailing polarity flips by hemisphere & uHalePolarity)
+  float hemiSign = norm.y >= 0.0 ? 1.0 : -1.0;
+  float haleSign = uHalePolarity < 0.0 ? -1.0 : 1.0;
+  float lonShift = norm.x * 4.2 + norm.z * 2.8;
+  float bipoleWave = snoise(vec3(lonShift + 0.35, norm.y * 6.0, norm.z * 4.0))
+                   - snoise(vec3(lonShift - 0.35, norm.y * 6.0, norm.z * 4.0));
+  bipoleField = clamp(bipoleWave * 2.6 * activeZone * hemiSign * haleSign, -1.0, 1.0);
 
   // Return absorption factor (1.0 = normal surface, < 1.0 = sunspot darkening)
   return 1.0 - (spotMask * 0.65 + umbra * 0.3);
@@ -155,51 +188,95 @@ float getSunspots(vec3 norm, float t, out float faculae) {
 void main() {
   vec3 norm = normalize(vNormal);
   vec3 viewDir = normalize(uCameraPosition - vWorldPosition);
+  vec3 localDir = normalize(vPosition);
 
   // 1. Physically-based Eddington Limb Darkening
   // mu = cos(theta) = dot(normal, viewDir)
   float mu = clamp(dot(norm, viewDir), 0.0, 1.0);
   float limbDarkening = 0.32 + 0.68 * pow(mu, 0.68);
+  float rim = 1.0 - mu;
 
-  // 2. Boiling Plasma Convective Granulation
+  // 2. Differential Shear & Boiling Plasma Convective Granulation
   float t = uTime * 0.3;
-  vec3 plasmaCoord = normalize(vPosition) * 3.8;
+  vec3 shearedDir = applyDifferentialShear(localDir, t);
+  vec3 plasmaCoord = shearedDir * 3.8;
   float granulation = plasmaGranulation(plasmaCoord, t);
 
-  // 3. Magnetic Active Regions & Sunspots
+  // 3. Magnetic Active Regions, Sunspots & Bipolar Flux
   float faculae = 0.0;
-  float sunspotFactor = getSunspots(norm, t, faculae);
+  float bipoleField = 0.0;
+  float sunspotFactor = getSunspots(shearedDir, t, faculae, bipoleField);
+  float activeLoopMask = clamp(faculae * 0.9 + (1.0 - sunspotFactor) * 1.4, 0.0, 1.0);
 
-  // 4. Photosphere Color Mapping:
-  // - Hot convective granule center: Blinding White-Gold (5,800 K)
-  // - Intergranular sinking lanes: Deep Solar Orange/Amber (4,200 K)
-  // - Sunspot Umbra: Magnetic Deep Black/Crimson (3,700 K)
-  // - Faculae: Superheated High-Flux White (6,500+ K)
+  // 4. Photosphere Color Mapping (Channel 0: continuum_6173)
   vec3 granuleCool = vec3(0.85, 0.28, 0.02); // Deep fiery amber
   vec3 granuleWarm = vec3(1.05, 0.68, 0.12); // Solar gold
   vec3 granuleHot = vec3(1.35, 1.25, 1.05);  // Blinding white-hot core
   vec3 sunspotCore = vec3(0.08, 0.02, 0.01); // Dark magnetic pit
   vec3 faculaeColor = vec3(1.4, 1.35, 1.2);  // Superheated plage
 
-  // Blend granulation layers
   vec3 plasmaColor = mix(granuleCool, granuleWarm, smoothstep(0.15, 0.55, granulation));
   plasmaColor = mix(plasmaColor, granuleHot, smoothstep(0.65, 0.95, granulation));
-
-  // Apply Sunspots darkening
   plasmaColor = mix(sunspotCore, plasmaColor, sunspotFactor);
-
-  // Add Faculae brightness
   plasmaColor += faculaeColor * faculae;
 
-  // Apply Eddington Limb Darkening (spectral reddening towards limb)
   vec3 limbColor = mix(vec3(0.9, 0.2, 0.01), plasmaColor, pow(mu, 0.45));
   vec3 finalColor = limbColor * limbDarkening;
 
-  // 5. Chromosphere & Spicule Ruby Fringe at the extreme limb (mu -> 0)
-  float rim = 1.0 - mu;
   float chromosphere = pow(rim, 6.0) * 2.8;
-  vec3 hAlphaGlow = vec3(1.2, 0.15, 0.05); // H-alpha 656.3 nm ruby laser emission
+  vec3 hAlphaGlow = vec3(1.2, 0.15, 0.05);
   finalColor += hAlphaGlow * chromosphere;
+
+  // 5. Multi-Wavelength SDO/AIA & HMI Magnetogram Channel Dispatch
+  if (uChannelIndex >= 0.5 && uChannelIndex < 1.5) {
+    // Channel 1: AIA 171 A (0.6 MK Gold/Amber Coronal Loops, EUV limb brightening)
+    float loopFilament = smoothstep(0.32, 0.85, snoise(shearedDir * 9.5 + vec3(t * 0.2, 0.0, -t * 0.15)));
+    float euvLimb = pow(rim, 1.8) * 1.35;
+    vec3 quietGold = vec3(0.24, 0.11, 0.02);
+    vec3 loopAmber = vec3(1.15, 0.72, 0.12);
+    vec3 brightCore = vec3(1.45, 1.32, 0.68);
+    finalColor = mix(quietGold, loopAmber, clamp(granulation * 0.55 + loopFilament * 0.6, 0.0, 1.0));
+    finalColor += brightCore * (activeLoopMask * 0.95 + euvLimb * 0.65);
+  } else if (uChannelIndex >= 1.5 && uChannelIndex < 2.5) {
+    // Channel 2: AIA 193 A (1.2 MK Copper/Bronze Corona & Dark Coronal Holes)
+    float holeNoise = snoise(shearedDir * 2.3 + vec3(0.0, t * 0.04, 1.7));
+    float coronalHole = smoothstep(0.25, 0.75, holeNoise + abs(shearedDir.y) * 0.45);
+    float euvLimb = pow(rim, 1.9) * 1.2;
+    vec3 holeDark = vec3(0.06, 0.025, 0.01);
+    vec3 bronzeMid = vec3(0.76, 0.34, 0.10);
+    vec3 copperHot = vec3(1.38, 0.88, 0.45);
+    finalColor = mix(bronzeMid, copperHot, clamp(granulation * 0.45 + activeLoopMask * 0.75, 0.0, 1.0));
+    finalColor = mix(finalColor, holeDark, coronalHole * 0.78);
+    finalColor += vec3(1.15, 0.58, 0.22) * euvLimb * (1.0 - coronalHole * 0.5);
+  } else if (uChannelIndex >= 2.5 && uChannelIndex < 3.5) {
+    // Channel 3: AIA 304 A (He II 50,000 K Crimson Chromosphere Network)
+    float network = abs(snoise(shearedDir * 11.0 + vec3(t * 0.18)));
+    float ridge = 1.0 - smoothstep(0.0, 0.26, network);
+    vec3 deepCrimson = vec3(0.32, 0.03, 0.01);
+    vec3 chromoRed = vec3(1.05, 0.18, 0.04);
+    vec3 plageOrange = vec3(1.42, 0.64, 0.18);
+    finalColor = mix(deepCrimson, chromoRed, clamp(granulation * 0.5 + ridge * 0.65, 0.0, 1.0));
+    finalColor += plageOrange * (activeLoopMask * 0.85 + pow(rim, 2.4) * 1.15);
+  } else if (uChannelIndex >= 3.5 && uChannelIndex < 4.5) {
+    // Channel 4: AIA 131 A (10 MK Teal/Cyan Flaring Arcades)
+    float flareRibbons = smoothstep(0.45, 0.88, snoise(shearedDir * 13.0 - vec3(t * 0.25)));
+    vec3 quietTeal = vec3(0.03, 0.14, 0.18);
+    vec3 plasmaCyan = vec3(0.12, 0.78, 0.88);
+    vec3 flareWhite = vec3(0.88, 1.38, 1.42);
+    finalColor = mix(quietTeal, plasmaCyan, clamp(granulation * 0.4 + flareRibbons * 0.55, 0.0, 1.0));
+    finalColor += flareWhite * (activeLoopMask * 1.1 + pow(rim, 2.1) * 0.7);
+  } else if (uChannelIndex >= 4.5) {
+    // Channel 5: HMI Magnetogram (+/-B Line-of-Sight Magnetic Flux, Hale 22-yr Polarity Flip)
+    float fineSaltPepper = snoise(shearedDir * 24.0 + vec3(t * 0.05)) * 0.16;
+    float flux = clamp(bipoleField * 0.92 + fineSaltPepper, -1.0, 1.0);
+    vec3 negFlux = vec3(0.04, 0.06, 0.09);  // Negative polarity (-B, dark)
+    vec3 neutralGray = vec3(0.48, 0.50, 0.53);
+    vec3 posFlux = vec3(0.98, 0.99, 1.00);  // Positive polarity (+B, bright white)
+    finalColor = flux >= 0.0
+      ? mix(neutralGray, posFlux, flux)
+      : mix(neutralGray, negFlux, -flux);
+    finalColor *= (0.72 + 0.28 * pow(mu, 0.35));
+  }
 
   // Subtle pulsing core luminescence
   finalColor *= (1.05 + 0.05 * sin(uTime * 1.5));

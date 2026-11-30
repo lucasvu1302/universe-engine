@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import { AssetManager } from '@/engine/assets/AssetManager';
 import { CameraManager } from '@/engine/camera/CameraManager';
 import { SpacecraftEphemeris } from '@/engine/ephemeris/SpacecraftEphemeris';
@@ -11,7 +12,6 @@ interface JWSTProps {
   onFocus?: () => void;
 }
 
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 const LOD_ENTER_DISTANCE = 23.5;
 const LOD_EXIT_DISTANCE = 25.0;
 

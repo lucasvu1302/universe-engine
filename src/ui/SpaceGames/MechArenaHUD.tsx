@@ -10,6 +10,7 @@ import { ModeOrchestrator } from '@/engine/navigation/ModeOrchestrator';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { useTranslation } from '@/i18n';
 import { MobileGameControls } from '@/ui/SpaceGames/MobileGameControls';
+import { DesktopActionBar } from '@/ui/SpaceGames/DesktopActionBar';
 import {
   mechArenaChannel,
   type MechArenaHudSnapshot,
@@ -129,7 +130,9 @@ export const MechArenaHUD: React.FC = () => {
           <div className="pointer-events-auto glass-panel rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2.5 sm:gap-3 border border-white/15">
             <div className="text-xs font-mono">
               <span className="text-[9px] text-slate-400 block">{isVi ? 'ĐỢT' : 'WAVE'}</span>
-              <span className="text-sm font-bold text-white">{snap.wave}/3</span>
+              <span className="text-sm font-bold text-white">
+                {snap.endlessMode ? `${snap.wave} ∞` : `${snap.wave}/3`}
+              </span>
             </div>
             <div className="text-xs font-mono">
               <span className="text-[9px] text-amber-300 flex items-center gap-0.5">
@@ -156,10 +159,13 @@ export const MechArenaHUD: React.FC = () => {
 
         {/* In-Flow Boss Titan HP Bar */}
         {snap.bossHpRatio !== null && (
-          <div className="self-center w-[min(360px,88vw)] glass-panel-glow border border-rose-500/50 rounded-xl px-3 py-1.5">
+          <div className={`self-center w-[min(360px,88vw)] glass-panel-glow border rounded-xl px-3 py-1.5 ${snap.isMegaBossActive ? 'border-amber-400/75' : 'border-rose-500/50'}`}>
             <div className="flex justify-between text-[10px] font-mono text-rose-300 font-bold mb-1">
               <span className="flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-rose-400" /> BOSS TITAN MECH
+                <Flame className="w-3.5 h-3.5 text-rose-400" />
+                {snap.isMegaBossActive
+                  ? isVi ? 'SIÊU TRÙM OMEGA TITAN' : 'OMEGA MEGA-BOSS TITAN'
+                  : 'BOSS TITAN MECH'}
               </span>
               <span>{Math.round(snap.bossHpRatio * 100)}%</span>
             </div>
@@ -169,6 +175,41 @@ export const MechArenaHUD: React.FC = () => {
                 style={{ width: `${Math.round(snap.bossHpRatio * 100)}%` }}
               />
             </div>
+          </div>
+        )}
+
+        {/* Dual-Skill Weapon Evolution Selector */}
+        {snap.evolutionReady && !snap.weaponEvolution && (
+          <div
+            data-testid="mech-weapon-evolution-bar"
+            className="pointer-events-auto self-center flex flex-wrap items-center justify-center gap-2 glass-panel-glow border border-cyan-400/50 rounded-2xl px-3 py-1.5 text-[11px]"
+          >
+            <span className="font-bold text-cyan-200">
+              {isVi ? 'Tiến Hóa Vũ Khí:' : 'Weapon Evolution:'}
+            </span>
+            <button
+              type="button"
+              data-testid="mech-evolve-plasma_storm"
+              onClick={() => mechArenaChannel.dispatchCommand({ type: 'evolve_weapon', evolution: 'plasma_storm' })}
+              className="px-2.5 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/45 border border-sky-400/50 text-sky-100 font-bold cursor-pointer"
+            >
+              {isVi ? 'Bão Plasma 3 Tia' : 'Plasma Storm (3-Way)'}
+            </button>
+            <button
+              type="button"
+              data-testid="mech-evolve-nova_rail"
+              onClick={() => mechArenaChannel.dispatchCommand({ type: 'evolve_weapon', evolution: 'nova_rail' })}
+              className="px-2.5 py-1 rounded-lg bg-violet-500/25 hover:bg-violet-500/45 border border-violet-400/50 text-violet-100 font-bold cursor-pointer"
+            >
+              {isVi ? 'Siêu Pháo Nova Rail' : 'Nova Railgun (+35%)'}
+            </button>
+          </div>
+        )}
+        {snap.weaponEvolution && (
+          <div className="self-center px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-[10px] font-mono text-cyan-200 font-bold">
+            {snap.weaponEvolution === 'plasma_storm'
+              ? isVi ? '★ Đã Tiến Hóa: Bão Plasma' : '★ Evolved: Plasma Storm'
+              : isVi ? '★ Đã Tiến Hóa: Nova Railgun' : '★ Evolved: Nova Railgun'}
           </div>
         )}
       </div>
@@ -198,7 +239,6 @@ export const MechArenaHUD: React.FC = () => {
               {(['armor', 'weapon', 'booster'] as MechUpgradeKey[]).map((key) => {
                 const lv = progress.mechUpgrades[key];
                 const cost = getMechUpgradeCost(lv);
-                const maxed = lv >= 5;
                 const label =
                   key === 'armor'
                     ? isVi ? 'Giáp Hợp Kim' : 'Alloy Armor'
@@ -209,15 +249,15 @@ export const MechArenaHUD: React.FC = () => {
                   <div key={key} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/10">
                     <div>
                       <div className="text-xs font-bold text-white">{label}</div>
-                      <div className="text-[10px] font-mono text-sky-300">LV.{lv} / 5</div>
+                      <div className="text-[10px] font-mono text-sky-300">LV.{lv} → LV.{lv + 1} (∞)</div>
                     </div>
                     <button
                       type="button"
-                      disabled={maxed || progress.mechCredits < cost}
+                      disabled={progress.mechCredits < cost}
                       onClick={() => handleBuy(key)}
                       className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-white text-xs font-bold font-mono cursor-pointer"
                     >
-                      {maxed ? 'MAX' : `${cost} CR`}
+                      {`${cost} CR`}
                     </button>
                   </div>
                 );
@@ -258,14 +298,63 @@ export const MechArenaHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop Controls Hint */}
-      <div className="hidden lg:flex fixed bottom-4 left-1/2 -translate-x-1/2 glass-panel px-4 py-1.5 rounded-full text-[11px] font-mono text-slate-300 gap-4 border border-white/10">
-        <span><kbd className="text-white font-bold">WASD</kbd> {isVi ? 'Di chuyển' : 'Move'}</span>
-        <span><kbd className="text-cyan-300 font-bold">Click/J</kbd> Plasma</span>
-        <span><kbd className="text-violet-300 font-bold">RClick/K</kbd> Railgun</span>
-        <span><kbd className="text-amber-300 font-bold">Space</kbd> Boost</span>
-        <span><kbd className="text-rose-300 font-bold">Q/E</kbd> Overdrive</span>
-      </div>
+      {/* Laptop / Desktop Clickable & Holdable Combat Bar */}
+      <DesktopActionBar
+        disabled={hangarOpen || snap.phase !== 'playing'}
+        moveHint={isVi ? 'WASD / ↑↓←→ Di chuyển' : 'WASD / Arrows Move'}
+        actions={[
+          {
+            id: 'fire',
+            label: isVi ? 'Pháo Plasma' : 'Plasma',
+            hotkey: 'Click / J',
+            color: 'cyan',
+            mode: 'hold',
+            onPressChange: (p) => {
+              mechArenaChannel.touchActions.fire = p;
+            },
+          },
+          {
+            id: 'rail',
+            label: 'Railgun',
+            hotkey: 'RClick / K',
+            color: 'violet',
+            mode: 'hold',
+            readyRatio: snap.railgunReadyRatio,
+            badge: `${Math.round(snap.railgunReadyRatio * 100)}%`,
+            highlight: snap.railgunReadyRatio >= 1,
+            onPressChange: (p) => {
+              mechArenaChannel.touchActions.rail = p;
+            },
+          },
+          {
+            id: 'boost',
+            label: 'Boost Dash',
+            hotkey: 'Space',
+            color: 'amber',
+            mode: 'hold',
+            readyRatio: snap.boostReadyRatio,
+            badge: `${Math.round(snap.boostReadyRatio * 100)}%`,
+            highlight: snap.boostReadyRatio >= 1,
+            onPressChange: (p) => {
+              mechArenaChannel.touchActions.boost = p;
+            },
+          },
+          {
+            id: 'overdrive',
+            label: 'Overdrive',
+            hotkey: 'Q / E',
+            color: 'rose',
+            mode: 'hold',
+            readyRatio: snap.overdriveActive ? 1 : snap.overdriveCharge / 100,
+            badge: snap.overdriveActive ? 'ACTIVE 2×' : `${snap.overdriveCharge}%`,
+            highlight: snap.overdriveCharge >= 100 || snap.overdriveActive,
+            active: snap.overdriveActive,
+            onPressChange: (p) => {
+              mechArenaChannel.touchActions.overdrive = p;
+            },
+          },
+        ]}
+      />
 
       {/* Victory / Defeat Modal */}
       {(snap.phase === 'victory' || snap.phase === 'game_over') && (
@@ -294,6 +383,19 @@ export const MechArenaHUD: React.FC = () => {
                 <div className="text-lg font-bold text-cyan-300">{snap.kills}</div>
               </div>
             </div>
+            {snap.phase === 'victory' && (
+              <button
+                type="button"
+                data-testid="mech-endless-btn"
+                onClick={() => {
+                  setHangarOpen(false);
+                  mechArenaChannel.dispatchCommand({ type: 'continue_endless' });
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-rose-500 hover:brightness-110 text-slate-950 font-black text-sm cursor-pointer shadow-lg"
+              >
+                {isVi ? 'Chơi Tiếp Vô Hạn (Đợt 4 → ∞)' : 'Continue Endless (Wave 4 → ∞)'}
+              </button>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"

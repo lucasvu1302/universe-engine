@@ -9,6 +9,7 @@ Generated index of workspace-wide (`UNIV`) rules. Read it before changing code i
 | ID | Scope | Rule |
 | --- | --- | --- |
 | [ADR-UNIV-2026-11-23-001](decisions/ADR-UNIV-2026-11-23-001-standalone-repo-and-kit-governance.md) | `*` | Keep universe-engine as a standalone personal repository with agent-kit (`UNIV` ADRs, `CHANGELOG.md`, CodeGraph) committed at root; keep `docs/task-report/`, `.tmp/`, `.codegraph/` and `.claude/settings.local.json` gitignored and excluded from Docker builds. |
+| [ADR-UNIV-2026-11-28-001](decisions/ADR-UNIV-2026-11-28-001-layered-architecture-file-naming-and-two-tier-i18n.md) | `src/**`, `e2e/**` | Keep `src/simulation/` pure `.ts` (no `zustand`/React); share helpers via `src/engine/` (never `@/scenes/SpaceGames/`); use declarative lab/game registries; ban `Wave*`/`wave*` filenames (`PascalCase` components/managers/`*Physics`, `camelCase` data/stores/registries); use Two-Tier i18n. |
 
 ## Proposed (not binding)
 

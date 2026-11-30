@@ -9,6 +9,7 @@ interface OrbitLineProps {
   dimmed?: boolean;
   eccentricity?: number;
   inclinationDeg?: number;
+  customPoints?: THREE.Vector3[];
 }
 
 export const OrbitLine: React.FC<OrbitLineProps> = ({
@@ -17,11 +18,15 @@ export const OrbitLine: React.FC<OrbitLineProps> = ({
   isSelected = false,
   dimmed = false,
   eccentricity = 0.01,
-  inclinationDeg = 1.5
+  inclinationDeg = 1.5,
+  customPoints
 }) => {
   const showOrbits = useAppStore((state) => state.showOrbits);
 
   const geometry = useMemo(() => {
+    if (customPoints && customPoints.length >= 2) {
+      return new THREE.BufferGeometry().setFromPoints(customPoints);
+    }
     const pts: THREE.Vector3[] = [];
     const segments = 256;
     const incRad = THREE.MathUtils.degToRad(inclinationDeg);
@@ -38,7 +43,7 @@ export const OrbitLine: React.FC<OrbitLineProps> = ({
     }
 
     return new THREE.BufferGeometry().setFromPoints(pts);
-  }, [distance, eccentricity, inclinationDeg]);
+  }, [distance, eccentricity, inclinationDeg, customPoints]);
 
   const material = useMemo(
     () =>

@@ -6,6 +6,7 @@ dist-ssr
 deploy
 e2e
 test-results
+.vitest
 playwright-report
 coverage
 .pnpm-store

@@ -1,5 +1,6 @@
 import type { MinerUpgradeKey } from '@/stores/useAppStore';
 import { createGameChannel } from '@/scenes/SpaceGames/shared/gameRuntimeBus';
+import type { CosmicTalentBonuses } from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
 
 export type CrystalVeinType = 'helium3' | 'cryo' | 'magma';
 
@@ -26,6 +27,7 @@ export interface AlienBug {
   hp: number;
   maxHp: number;
   speed: number;
+  hitFlash?: number;
 }
 
 export interface TurretShot {
@@ -42,6 +44,8 @@ export interface MinerStepEvents {
   turretFired: boolean;
   bugHit: boolean;
   evacuated: boolean;
+  turretHitPoints: Array<{ x: number; z: number }>;
+  bugKillPoints: Array<{ x: number; z: number }>;
 }
 
 export interface ExoMinerState {
@@ -102,7 +106,10 @@ export const TURRET_SLOTS: Array<{ x: number; z: number }> = [
   { x: 0, z: 5.5 },
 ];
 
-export function createExoMinerState(upgrades: Record<MinerUpgradeKey, number>): ExoMinerState {
+export function createExoMinerState(
+  upgrades: Record<MinerUpgradeKey, number>,
+  _bonuses?: CosmicTalentBonuses
+): ExoMinerState {
   const veins: CrystalVein[] = [
     { id: 1, type: 'helium3', x: -10, z: -8, remaining: 4, maxRemaining: 4, respawnTimer: 0 },
     { id: 2, type: 'helium3', x: 11, z: -7, remaining: 4, maxRemaining: 4, respawnTimer: 0 },
@@ -142,7 +149,8 @@ export function createExoMinerState(upgrades: Record<MinerUpgradeKey, number>): 
 export function stepExoMiner(
   state: ExoMinerState,
   rawDt: number,
-  input: { moveX: number; moveZ: number; mine: boolean; boost: boolean }
+  input: { moveX: number; moveZ: number; mine: boolean; boost: boolean },
+  bonuses?: CosmicTalentBonuses
 ): MinerStepEvents {
   const events: MinerStepEvents = {
     minedOre: false,
@@ -150,11 +158,22 @@ export function stepExoMiner(
     turretFired: false,
     bugHit: false,
     evacuated: false,
+    turretHitPoints: [],
+    bugKillPoints: [],
   };
 
   if (state.phase !== 'playing') return events;
+  const damageMult = bonuses?.damageMult ?? 1;
+  const hullMult = bonuses?.hullMult ?? 1;
+  const econMult = bonuses?.econMult ?? 1;
+  const chronoMult = bonuses?.chronoMult ?? 1;
   const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
   state.elapsedSec += dt;
+  for (const bug of state.bugs) {
+    if (bug.hitFlash && bug.hitFlash > 0) {
+      bug.hitFlash = Math.max(0, bug.hitFlash - dt * 6.5);
+    }
+  }
 
   // Dynamic Day/Night & Dust Storm cycle (every 45s)
   state.dayPhase = (state.elapsedSec % 45) / 45;
@@ -171,7 +190,7 @@ export function stepExoMiner(
   }
 
   const boostActive = input.boost && state.battery > 5;
-  const baseSpeed = 6.8 + (state.upgrades.jetpack - 1) * 1.1;
+  const baseSpeed = (6.8 + (state.upgrades.jetpack - 1) * 1.1) * chronoMult;
   const speed = (boostActive ? baseSpeed * 1.6 : baseSpeed) * (state.isDustStorm ? 0.85 : 1.0);
   state.player.x = Math.max(-FIELD_LIMIT, Math.min(FIELD_LIMIT, state.player.x + mx * speed * dt));
   state.player.z = Math.max(-FIELD_LIMIT, Math.min(FIELD_LIMIT, state.player.z + mz * speed * dt));
@@ -207,10 +226,10 @@ export function stepExoMiner(
       state.cargoValue = 0;
     }
   } else {
-    const o2Drain = (state.isDustStorm ? 4.8 : 2.9) / (1 + (state.upgrades.o2 - 1) * 0.35);
+    const o2Drain = ((state.isDustStorm ? 4.8 : 2.9) / (1 + (state.upgrades.o2 - 1) * 0.35)) / hullMult;
     state.o2 = Math.max(0, state.o2 - o2Drain * dt);
     if (boostActive) {
-      state.battery = Math.max(0, state.battery - 18 * dt);
+      state.battery = Math.max(0, state.battery - (18 / hullMult) * dt);
     }
   }
 
@@ -242,9 +261,9 @@ export function stepExoMiner(
       state.isMining = true;
       state.miningTargetVeinId = closestVein.id;
       state.player.yaw = Math.atan2(closestVein.x - state.player.x, closestVein.z - state.player.z);
-      const laserSpeed = 0.72 + (state.upgrades.laser - 1) * 0.32;
+      const laserSpeed = (0.72 + (state.upgrades.laser - 1) * 0.32) * damageMult;
       state.miningProgress += laserSpeed * dt;
-      state.battery = Math.max(0, state.battery - 6.5 * dt);
+      state.battery = Math.max(0, state.battery - (6.5 / hullMult) * dt);
       if (state.miningProgress >= 1.0) {
         state.miningProgress = 0;
         closestVein.remaining -= 1;
@@ -252,7 +271,7 @@ export function stepExoMiner(
           closestVein.respawnTimer = 14;
         }
         state.cargoCount += 1;
-        state.cargoValue += ORE_VALUES[closestVein.type];
+        state.cargoValue += Math.round(ORE_VALUES[closestVein.type] * econMult);
         events.minedOre = true;
       }
     }
@@ -282,16 +301,19 @@ export function stepExoMiner(
     if (state.turretShots[i].life <= 0) state.turretShots.splice(i, 1);
   }
 
-  // Auto-Defense Turrets (0..3) protect base & perimeter
+  // Auto-Defense Turrets (first 3 build turrets; LV.4+ overclocks turret damage, range & fire rate infinitely)
   const turretCount = Math.min(3, state.upgrades.turrets);
+  const turretOverclock = Math.max(0, state.upgrades.turrets - 3);
   if (turretCount > 0 && state.bugs.length > 0) {
     state.turretFireTimer -= dt;
     if (state.turretFireTimer <= 0) {
-      state.turretFireTimer = 0.55;
+      state.turretFireTimer = Math.max(0.18, 0.55 - turretOverclock * 0.04);
+      const turretDamage = (18 + turretOverclock * 10) * damageMult;
+      const turretRange = 15.5 + Math.min(8, turretOverclock * 0.9);
       for (let t = 0; t < turretCount; t++) {
         const slot = TURRET_SLOTS[t];
         let target: AlienBug | null = null;
-        let bestD = 15.5;
+        let bestD = turretRange;
         for (const bug of state.bugs) {
           if (bug.hp <= 0) continue;
           const d = Math.hypot(bug.x - slot.x, bug.z - slot.z);
@@ -301,8 +323,10 @@ export function stepExoMiner(
           }
         }
         if (target) {
-          target.hp -= 18;
+          target.hp -= turretDamage;
+          target.hitFlash = 1.0;
           state.turretShots.push({ x1: slot.x, z1: slot.z, x2: target.x, z2: target.z, life: 0.16 });
+          events.turretHitPoints.push({ x: target.x, z: target.z });
           events.turretFired = true;
         }
       }
@@ -313,7 +337,8 @@ export function stepExoMiner(
   for (let i = state.bugs.length - 1; i >= 0; i--) {
     const bug = state.bugs[i];
     if (bug.hp <= 0) {
-      state.sessionScore += 30;
+      state.sessionScore += Math.round(30 * econMult);
+      events.bugKillPoints.push({ x: bug.x, z: bug.z });
       state.bugs.splice(i, 1);
       continue;
     }

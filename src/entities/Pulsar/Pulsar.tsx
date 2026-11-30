@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { AssetManager } from '@/engine/assets/AssetManager';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import beamVert from '@/shaders/pulsar/pulsarBeam.vert.glsl';
 import beamFrag from '@/shaders/pulsar/pulsarBeam.frag.glsl';
 import accretionDiskVert from '@/shaders/cosmic/accretionDisk.vert.glsl';
@@ -24,6 +25,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
   const beamMatRef2 = useRef<THREE.ShaderMaterial>(null);
 
   const softGlowMap = useMemo(() => AssetManager.getInstance().getSoftParticleMap(), []);
+  const hitSphereGeo = useMemo(() => AssetManager.getInstance().getUnitSphereGeometry(12), []);
 
   const northBeamUniforms = useMemo(
     () => ({
@@ -58,7 +60,9 @@ export const Pulsar: React.FC<PulsarProps> = ({
       root?.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.geometry?.dispose();
+          if (mesh.geometry && mesh.geometry !== hitSphereGeo) {
+            mesh.geometry.dispose();
+          }
           if (Array.isArray(mesh.material)) {
             mesh.material.forEach((m) => m.dispose());
           } else {
@@ -71,7 +75,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
         }
       });
     };
-  }, []);
+  }, [hitSphereGeo]);
 
   useFrame((_, delta) => {
     if (coreRef.current) {
@@ -92,9 +96,21 @@ export const Pulsar: React.FC<PulsarProps> = ({
   });
 
   return (
-    <group ref={rootRef} position={position} onClick={onSelect}>
+    <group ref={rootRef} position={position}>
+      {/* Low-poly hit proxy for fast pointer raycasting */}
+      <mesh
+        geometry={hitSphereGeo}
+        scale={3.8}
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect?.();
+        }}
+      >
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
       {/* Super-Dense Magnetized Neutron Star Crust */}
-      <mesh ref={coreRef}>
+      <mesh ref={coreRef} raycast={NOOP_RAYCAST}>
         <sphereGeometry args={[2.1, 40, 40]} />
         <meshStandardMaterial
           color="#f8fafc"
@@ -106,7 +122,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
       </mesh>
 
       {/* Seamless Radial Synchrotron Magnetosphere Corona */}
-      <sprite scale={[14.5, 14.5, 1]} raycast={() => null}>
+      <sprite scale={[14.5, 14.5, 1]} raycast={NOOP_RAYCAST}>
         <spriteMaterial
           map={softGlowMap}
           color="#38bdf8"
@@ -118,7 +134,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
       </sprite>
 
       {/* Relativistic Magnetospheric Accretion Disk (Shader-Driven, Zero Plastic Torus) */}
-      <mesh rotation={[Math.PI / 2.15, 0.12, 0]} raycast={() => null}>
+      <mesh rotation={[Math.PI / 2.15, 0.12, 0]} raycast={NOOP_RAYCAST}>
         <planeGeometry args={[28, 28, 1, 1]} />
         <shaderMaterial
           ref={diskMatRef}
@@ -134,7 +150,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
 
       {/* Precessing Relativistic Synchrotron Lighthouse Beams */}
       <group ref={jetGroupRef} rotation={[0, 0, THREE.MathUtils.degToRad(20)]}>
-        <mesh position={[0, 32, 0]} raycast={() => null}>
+        <mesh position={[0, 32, 0]} raycast={NOOP_RAYCAST}>
           <cylinderGeometry args={[4.4, 0.55, 64, 40, 1, true]} />
           <shaderMaterial
             ref={beamMatRef1}
@@ -148,7 +164,7 @@ export const Pulsar: React.FC<PulsarProps> = ({
           />
         </mesh>
 
-        <mesh position={[0, -32, 0]} rotation={[Math.PI, 0, 0]} raycast={() => null}>
+        <mesh position={[0, -32, 0]} rotation={[Math.PI, 0, 0]} raycast={NOOP_RAYCAST}>
           <cylinderGeometry args={[4.4, 0.55, 64, 40, 1, true]} />
           <shaderMaterial
             ref={beamMatRef2}

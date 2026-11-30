@@ -1,17 +1,17 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 
-RUN npm install -g pnpm@12.14.0
+RUN npm install -g pnpm@12.23.0
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
 COPY . .
 RUN pnpm build
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.30-alpine AS runtime
 
 RUN rm -f /etc/nginx/conf.d/default.conf \
   && mkdir -p /var/cache/nginx /usr/share/nginx/html \

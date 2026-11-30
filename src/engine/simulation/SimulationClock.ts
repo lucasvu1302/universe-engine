@@ -1,4 +1,6 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
+import { computeAxialRotationAngle, computeEllipticalOrbitPosition } from '@/data/orbitMath';
+import { computeJ2000VisualPosition } from '@/simulation/ephemeris/EphemerisJ2000Physics';
 
 export interface OrbitParameters {
   distance: number;
@@ -6,6 +8,11 @@ export interface OrbitParameters {
   eccentricity?: number;
   inclinationDeg?: number;
   initialPhase?: number;
+  perihelionLongitudeDeg?: number;
+  omegaNodeDeg?: number;
+  bodyId?: string;
+  epochYear?: number;
+  j2000EpochEnabled?: boolean;
 }
 
 export class SimulationClock {
@@ -97,29 +104,48 @@ export class SimulationClock {
       speed,
       eccentricity = 0.0,
       inclinationDeg = 0.0,
-      initialPhase = 0.0
+      initialPhase = 0.0,
+      perihelionLongitudeDeg = 0.0,
+      bodyId,
+      epochYear = 2000,
+      j2000EpochEnabled = false,
     } = params;
 
-    if (distance === 0 || speed === 0) {
-      return target.set(0, 0, 0);
+    if (j2000EpochEnabled && bodyId) {
+      return SimulationClock.calculateJ2000OrbitPosition(
+        bodyId,
+        epochYear,
+        1 + (Number.isFinite(time) ? time : 0) * 5.0,
+        distance,
+        target
+      );
     }
 
-    // Mean anomaly / angular progression (radians)
-    const angle = (time * speed * 0.1 + initialPhase) % (Math.PI * 2);
+    return computeEllipticalOrbitPosition(
+      {
+        distance,
+        speed,
+        eccentricity,
+        inclinationDeg,
+        initialPhase,
+        perihelionLongitudeDeg,
+      },
+      time,
+      target
+    );
+  }
 
-    // Approximate elliptical radius
-    const r = distance * (1 - eccentricity * eccentricity) / (1 + eccentricity * Math.cos(angle));
-
-    // Base orbit on X-Z plane
-    const x = Math.cos(angle) * r;
-    const z = Math.sin(angle) * r;
-
-    // Apply orbital inclination tilt
-    const incRad = THREE.MathUtils.degToRad(inclinationDeg);
-    const y = -z * Math.sin(incRad);
-    const zFinal = z * Math.cos(incRad);
-
-    return target.set(x, y, zFinal);
+  /**
+   * Delegates orbital position evaluation to the J2000 6-element Kepler solver.
+   */
+  public static calculateJ2000OrbitPosition(
+    bodyId: string,
+    epochYear: number,
+    dayOfYear: number,
+    visualDistance: number,
+    target: THREE.Vector3
+  ): THREE.Vector3 {
+    return computeJ2000VisualPosition(bodyId, epochYear, dayOfYear, visualDistance, target);
   }
 
   /**
@@ -129,6 +155,6 @@ export class SimulationClock {
     rotationSpeed: number,
     time: number
   ): number {
-    return (time * rotationSpeed * 0.5) % (Math.PI * 2);
+    return computeAxialRotationAngle(rotationSpeed, time);
   }
 }

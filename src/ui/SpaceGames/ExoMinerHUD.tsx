@@ -9,6 +9,7 @@ import { ModeOrchestrator } from '@/engine/navigation/ModeOrchestrator';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { useTranslation } from '@/i18n';
 import { MobileGameControls } from '@/ui/SpaceGames/MobileGameControls';
+import { DesktopActionBar } from '@/ui/SpaceGames/DesktopActionBar';
 import {
   exoMinerChannel,
   type ExoMinerHudSnapshot,
@@ -199,9 +200,7 @@ export const ExoMinerHUD: React.FC = () => {
             <div className="space-y-2">
               {(['o2', 'laser', 'jetpack', 'turrets'] as MinerUpgradeKey[]).map((key) => {
                 const lv = progress.minerUpgrades[key];
-                const maxLv = key === 'turrets' ? 3 : 5;
                 const cost = getMinerUpgradeCost(key, lv);
-                const maxed = lv >= maxLv;
                 const label =
                   key === 'o2'
                     ? isVi ? 'Bình Oxy & Khoang Quặng' : 'O2 Tank & Cargo'
@@ -209,22 +208,26 @@ export const ExoMinerHUD: React.FC = () => {
                     ? isVi ? 'Công Suất Tia Laser Đào' : 'Mining Laser Power'
                     : key === 'jetpack'
                     ? isVi ? 'Jetpack Tăng Tốc' : 'Jetpack Thruster'
-                    : isVi ? 'Tháp Pháo Tự Động Căn Cứ' : 'Auto-Defense Turrets';
+                    : isVi ? 'Tháp Pháo & Quá Tải Vô Hạn' : 'Auto-Turrets & Overclock';
+                const levelText =
+                  key === 'turrets'
+                    ? lv < 3
+                      ? `${lv}/3 ${isVi ? 'Tháp' : 'Turrets'}`
+                      : `3 ${isVi ? 'Tháp' : 'Turrets'} · ${isVi ? 'Quá tải' : 'Overclock'} LV.${lv}`
+                    : `LV.${lv} → ${lv + 1} (∞)`;
                 return (
                   <div key={key} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/10">
                     <div>
                       <div className="text-xs font-bold text-white">{label}</div>
-                      <div className="text-[10px] font-mono text-emerald-300">
-                        {key === 'turrets' ? `${lv} / 3` : `LV.${lv} / 5`}
-                      </div>
+                      <div className="text-[10px] font-mono text-emerald-300">{levelText}</div>
                     </div>
                     <button
                       type="button"
-                      disabled={maxed || progress.minerCredits < cost}
+                      disabled={progress.minerCredits < cost}
                       onClick={() => handleBuy(key)}
                       className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-bold font-mono cursor-pointer"
                     >
-                      {maxed ? 'MAX' : `${cost} CR`}
+                      {`${cost} CR`}
                     </button>
                   </div>
                 );
@@ -242,16 +245,45 @@ export const ExoMinerHUD: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop Controls Hint */}
-      <div className="hidden lg:flex fixed bottom-4 left-1/2 -translate-x-1/2 glass-panel px-4 py-1.5 rounded-full text-[11px] font-mono text-slate-300 gap-4 border border-white/10">
-        <span><kbd className="text-white font-bold">WASD</kbd> {isVi ? 'Di chuyển' : 'Move'}</span>
-        <span>
-          <kbd className="text-emerald-300 font-bold">{isVi ? 'Giữ E / Space' : 'Hold E / Space'}</kbd>{' '}
-          {isVi ? 'Đào tinh thể' : 'Mine'}
-        </span>
-        <span><kbd className="text-amber-300 font-bold">Shift</kbd> Jetpack</span>
-        <span><kbd className="text-cyan-300 font-bold">B</kbd> {isVi ? 'Xưởng Căn Cứ' : 'Base Shop'}</span>
-      </div>
+      {/* Laptop / Desktop Clickable & Holdable Mining Bar */}
+      <DesktopActionBar
+        disabled={baseShopOpen || snap.phase !== 'playing'}
+        moveHint={isVi ? 'WASD / ↑↓←→ Di chuyển' : 'WASD / Arrows Move'}
+        actions={[
+          {
+            id: 'mine',
+            label: isVi ? 'Laser Đào Quặng' : 'Mining Laser',
+            hotkey: 'Click / E',
+            color: 'emerald',
+            mode: 'hold',
+            highlight: snap.isMining,
+            active: snap.isMining,
+            onPressChange: (p) => {
+              exoMinerChannel.touchActions.mine = p;
+            },
+          },
+          {
+            id: 'boost',
+            label: 'Jetpack',
+            hotkey: 'Shift',
+            color: 'amber',
+            mode: 'hold',
+            readyRatio: snap.battery / 100,
+            badge: `${snap.battery}%`,
+            onPressChange: (p) => {
+              exoMinerChannel.touchActions.boost = p;
+            },
+          },
+          {
+            id: 'base',
+            label: isVi ? 'Xưởng Căn Cứ' : 'Base Shop',
+            hotkey: 'B',
+            color: 'cyan',
+            mode: 'tap',
+            onTap: () => setBaseShopOpen((v) => !v),
+          },
+        ]}
+      />
 
       {/* Emergency Evacuation Modal (O2 === 0) */}
       {snap.phase === 'evacuated' && (

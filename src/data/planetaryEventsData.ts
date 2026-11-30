@@ -1,6 +1,12 @@
-import * as THREE from 'three';
+import type { Vector3 } from 'three';
 import { CELESTIAL_BODIES } from '@/data/celestialData';
-import { SimulationClock } from '@/engine/simulation/SimulationClock';
+import {
+  computeAxialRotationAngle,
+  createPureVec3,
+  degToRad,
+  setVec3,
+  type Vector3Like,
+} from '@/data/orbitMath';
 
 export type PlanetaryEventArchetype =
   | 'cyclone_vortex'
@@ -95,7 +101,7 @@ export interface PlanetaryEventBurstState {
 export interface HotspotNormalOptions {
   superRotation?: number;
   frameMode?: PlanetaryEventFrameMode;
-  bodyWorldPos?: THREE.Vector3;
+  bodyWorldPos?: Vector3Like;
 }
 
 export interface PlanetaryLodThresholds {
@@ -1558,27 +1564,26 @@ export function getPlanetaryEventById(eventId: string | null | undefined): Plane
 export function latLonToLocalNormal(
   latDeg: number,
   lonDeg: number,
-  out = new THREE.Vector3()
-): THREE.Vector3 {
+  out: Vector3 = createPureVec3()
+): Vector3 {
   if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) {
-    return out.set(1, 0, 0);
+    return setVec3(out, 1, 0, 0);
   }
   const clampedLat = Math.max(-90, Math.min(90, latDeg));
-  const latRad = THREE.MathUtils.degToRad(clampedLat);
-  const lonRad = THREE.MathUtils.degToRad(lonDeg);
+  const latRad = degToRad(clampedLat);
+  const lonRad = degToRad(lonDeg);
   const cosLat = Math.cos(latRad);
-  return out
-    .set(cosLat * Math.cos(lonRad), Math.sin(latRad), -cosLat * Math.sin(lonRad))
-    .normalize();
+  const nx = cosLat * Math.cos(lonRad);
+  const ny = Math.sin(latRad);
+  const nz = -cosLat * Math.sin(lonRad);
+  const len = Math.hypot(nx, ny, nz) || 1;
+  return setVec3(out, nx / len, ny / len, nz / len);
 }
-
-let _axisX: THREE.Vector3 | null = null;
-let _axisY: THREE.Vector3 | null = null;
 
 /**
  * Computes the exact live world-space unit normal of a planetary surface/atmospheric event
- * matching Planet.tsx / Sun.tsx axial tilt and SimulationClock rotation order:
- * - 'spin': R_x(axialTiltDeg) * R_y(SimulationClock.calculateRotationAngle(rotationSpeed * superRotation, simTime))
+ * matching Planet.tsx / Sun.tsx axial tilt and axial rotation order:
+ * - 'spin': R_x(axialTiltDeg) * R_y(computeAxialRotationAngle(rotationSpeed * superRotation, simTime))
  * - 'tilt_locked': R_x(axialTiltDeg) only (polar auroras, Saturn's north hexagon, ring spokes)
  * - 'antisolar': unit vector pointing away from the Sun at (0, 0, 0) (Mercury sodium tail)
  */
@@ -1588,16 +1593,20 @@ export function computeHotspotWorldNormal(
   lonDeg: number,
   simTime: number,
   options?: HotspotNormalOptions,
-  out = new THREE.Vector3()
-): THREE.Vector3 {
+  out: Vector3 = createPureVec3()
+): Vector3 {
   const frameMode = options?.frameMode ?? 'spin';
 
   if (frameMode === 'antisolar') {
     const pos = options?.bodyWorldPos;
-    if (pos && pos.lengthSq() > 1e-6) {
-      return out.copy(pos).normalize();
+    if (pos) {
+      const lenSq = pos.x * pos.x + pos.y * pos.y + pos.z * pos.z;
+      if (lenSq > 1e-6) {
+        const inv = 1 / Math.sqrt(lenSq);
+        return setVec3(out, pos.x * inv, pos.y * inv, pos.z * inv);
+      }
     }
-    return out.set(1, 0, 0);
+    return setVec3(out, 1, 0, 0);
   }
 
   latLonToLocalNormal(latDeg, lonDeg, out);
@@ -1607,24 +1616,37 @@ export function computeHotspotWorldNormal(
     return out;
   }
 
+  let x = out.x;
+  let y = out.y;
+  let z = out.z;
+
   if (frameMode === 'spin') {
-    if (!_axisY) _axisY = new THREE.Vector3(0, 1, 0);
     const superRot =
       options?.superRotation !== undefined && Number.isFinite(options.superRotation)
         ? options.superRotation
         : 1.0;
     const safeSimTime = Number.isFinite(simTime) ? simTime : 0;
-    const rotAngle = SimulationClock.calculateRotationAngle(body.rotationSpeed * superRot, safeSimTime);
-    out.applyAxisAngle(_axisY, rotAngle);
+    const rotAngle = computeAxialRotationAngle(body.rotationSpeed * superRot, safeSimTime);
+    const cosY = Math.cos(rotAngle);
+    const sinY = Math.sin(rotAngle);
+    const rx = x * cosY + z * sinY;
+    const rz = -x * sinY + z * cosY;
+    x = rx;
+    z = rz;
   }
 
-  const tiltRad = THREE.MathUtils.degToRad(body.axialTiltDeg || 0);
+  const tiltRad = degToRad(body.axialTiltDeg || 0);
   if (Math.abs(tiltRad) > 1e-6) {
-    if (!_axisX) _axisX = new THREE.Vector3(1, 0, 0);
-    out.applyAxisAngle(_axisX, tiltRad);
+    const cosX = Math.cos(tiltRad);
+    const sinX = Math.sin(tiltRad);
+    const ry = y * cosX - z * sinX;
+    const rz = y * sinX + z * cosX;
+    y = ry;
+    z = rz;
   }
 
-  return out.normalize();
+  const len = Math.hypot(x, y, z) || 1;
+  return setVec3(out, x / len, y / len, z / len);
 }
 
 const BURST_HOLD_MS = 800;

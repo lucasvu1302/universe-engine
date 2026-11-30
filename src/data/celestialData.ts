@@ -1,4 +1,11 @@
+import type { Vector3 } from 'three';
 import { t, useI18nStore } from '@/i18n';
+import { computeEllipticalOrbitPosition, degToRad } from '@/data/orbitMath';
+import {
+  NEW_PLANETARY_MOONS,
+  NEW_PLANETARY_MOON_KEYS,
+  QUAOAR_CELESTIAL_ENTRY,
+} from '@/simulation/ephemeris/EphemerisJ2000Physics';
 
 export interface CelestialBodyData {
   id: string;
@@ -14,7 +21,10 @@ export interface CelestialBodyData {
     | 'black_hole'
     | 'pulsar'
     | 'spacecraft'
-    | 'constellation';
+    | 'constellation'
+    | 'comet'
+    | 'dwarf_planet'
+    | 'asteroid';
   diameterKm: number;
   massKg: string;
   gravityMs2: number;
@@ -24,6 +34,12 @@ export interface CelestialBodyData {
   moonsCount: number;
   axialTiltDeg: number;
   orbitalInclinationDeg?: number;
+  eccentricity?: number;
+  initialPhase?: number;
+  perihelionLongitudeDeg?: number;
+  omegaNodeDeg?: number;
+  meanAnomaly0Deg?: number;
+  flatteningJ2?: number;
   orbitalDistanceAU: number;
   visualRadius: number;
   visualDistance: number;
@@ -32,6 +48,14 @@ export interface CelestialBodyData {
   color: string;
   emissiveColor?: string;
   description: string;
+  nameVi?: string;
+  nameEn?: string;
+  displayNameVi?: string;
+  displayNameEn?: string;
+  typeVi?: string;
+  typeEn?: string;
+  descriptionVi?: string;
+  descriptionEn?: string;
   parentPlanetId?: string;
   moons?: string[];
   // Optional IAU Constellation Review & Star-Chart Metadata
@@ -60,11 +84,17 @@ export interface CelestialBodyData {
     color: string;
     density: number;
     clouds?: boolean;
+    haze?: boolean;
+    cloudColor?: string;
   };
   rings?: {
     innerRadius: number;
     outerRadius: number;
     texture?: string;
+    preset?: 'saturn' | 'uranus' | 'jupiter' | 'neptune' | 'quaoar';
+    opacity?: number;
+    color?: string;
+    bandCount?: number;
   };
 }
 
@@ -104,7 +134,12 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: 167,
     moonsCount: 0,
     axialTiltDeg: 0.03,
-    orbitalInclinationDeg: 7.0,
+    orbitalInclinationDeg: 7.00487,
+    eccentricity: 0.20563069,
+    perihelionLongitudeDeg: 29.12478,
+    omegaNodeDeg: 48.33167,
+    meanAnomaly0Deg: 174.79439,
+    flatteningJ2: 0.0,
     orbitalDistanceAU: 0.387,
     visualRadius: 1.4,
     visualDistance: 32,
@@ -126,7 +161,12 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: 464,
     moonsCount: 0,
     axialTiltDeg: 177.3,
-    orbitalInclinationDeg: 3.39,
+    orbitalInclinationDeg: 3.39471,
+    eccentricity: 0.00677323,
+    perihelionLongitudeDeg: 54.85229,
+    omegaNodeDeg: 76.68069,
+    meanAnomaly0Deg: 50.44675,
+    flatteningJ2: 0.0,
     orbitalDistanceAU: 0.723,
     visualRadius: 2.3,
     visualDistance: 48,
@@ -153,7 +193,12 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: 15,
     moonsCount: 1,
     axialTiltDeg: 23.44,
-    orbitalInclinationDeg: 0.0,
+    orbitalInclinationDeg: 0.00005,
+    eccentricity: 0.01671022,
+    perihelionLongitudeDeg: 114.20783,
+    omegaNodeDeg: -11.26064,
+    meanAnomaly0Deg: 357.51716,
+    flatteningJ2: 0.00335,
     orbitalDistanceAU: 1.0,
     visualRadius: 2.5,
     visualDistance: 68,
@@ -204,7 +249,12 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -65,
     moonsCount: 2,
     axialTiltDeg: 25.19,
-    orbitalInclinationDeg: 1.85,
+    orbitalInclinationDeg: 1.85061,
+    eccentricity: 0.09341233,
+    perihelionLongitudeDeg: 286.4623,
+    omegaNodeDeg: 49.57854,
+    meanAnomaly0Deg: 19.41248,
+    flatteningJ2: 0.00589,
     orbitalDistanceAU: 1.524,
     visualRadius: 1.7,
     visualDistance: 92,
@@ -275,15 +325,64 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -110,
     moonsCount: 95,
     axialTiltDeg: 3.13,
-    orbitalInclinationDeg: 1.30,
+    orbitalInclinationDeg: 1.3053,
+    eccentricity: 0.04839266,
+    perihelionLongitudeDeg: 274.1977,
+    omegaNodeDeg: 100.55615,
+    meanAnomaly0Deg: 19.65053,
+    flatteningJ2: 0.06487,
     orbitalDistanceAU: 5.204,
     visualRadius: 6.8,
     visualDistance: 140,
     orbitalSpeed: 0.28,
     rotationSpeed: 0.45,
     color: '#d4a373',
-    moons: ['io', 'europa', 'ganymede', 'callisto'],
-    description: 'The king of planets, a gas giant with massive alternating atmospheric jet streams and the legendary 300-year-old Great Red Spot storm.'
+    moons: ['amalthea', 'io', 'europa', 'ganymede', 'callisto'],
+    description: 'The king of planets, a gas giant with massive alternating atmospheric jet streams and the legendary 300-year-old Great Red Spot storm.',
+    atmosphere: {
+      color: '#eab38f',
+      density: 0.72,
+      haze: true
+    },
+    rings: {
+      innerRadius: 8.2,
+      outerRadius: 12.2,
+      preset: 'jupiter',
+      opacity: 0.24,
+      color: '#b48a64',
+      bandCount: 3
+    }
+  },
+  amalthea: {
+    id: 'amalthea',
+    name: 'Amalthea',
+    displayName: 'Amalthea (Inner Jovian Moon)',
+    type: 'moon',
+    parentPlanetId: 'jupiter',
+    diameterKm: 167,
+    massKg: '2.08 × 10¹⁸ kg',
+    gravityMs2: 0.02,
+    dayLengthHours: 11.95,
+    orbitalPeriodDays: 0.5,
+    meanTemperatureC: -150,
+    moonsCount: 0,
+    axialTiltDeg: 0.37,
+    orbitalInclinationDeg: 0.37,
+    orbitalDistanceAU: 5.204,
+    visualRadius: 0.28,
+    visualDistance: 8.6,
+    orbitalSpeed: 7.4,
+    rotationSpeed: 0.2,
+    color: '#b95c47',
+    nameVi: 'Amalthea',
+    nameEn: 'Amalthea',
+    displayNameVi: 'Amalthea (Vệ tinh Sao Mộc trong)',
+    displayNameEn: 'Amalthea (Inner Jovian Moon)',
+    typeVi: 'Vệ Tinh',
+    typeEn: 'Moon',
+    description: 'Jupiter’s largest inner moon, an irregularly shaped reddish body feeding dust into the Gossamer ring and radiating more heat than it receives from the Sun.',
+    descriptionEn: 'Jupiter’s largest inner moon, an irregularly shaped reddish body feeding dust into the Gossamer ring and radiating more heat than it receives from the Sun.',
+    descriptionVi: 'Vệ tinh vòng trong lớn nhất của Sao Mộc, có hình dạng bất đối xứng màu đỏ sẫm do lưu huỳnh từ Io phủ lên và là nguồn cung bụi chính cho vành đai Gossamer.'
   },
   io: {
     id: 'io',
@@ -303,6 +402,7 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     visualRadius: 0.65,
     visualDistance: 10.5,
     orbitalSpeed: 5.2,
+    initialPhase: Math.PI,
     rotationSpeed: 0.15,
     color: '#f59e0b',
     description: 'The most geologically active body in the Solar System, with hundreds of active sulfur volcanoes driven by tidal heating.'
@@ -324,7 +424,8 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     orbitalDistanceAU: 5.204,
     visualRadius: 0.6,
     visualDistance: 13.5,
-    orbitalSpeed: 3.8,
+    orbitalSpeed: 2.6,
+    initialPhase: 0,
     rotationSpeed: 0.12,
     color: '#e2e8f0',
     description: 'A smooth, bright moon wrapped in a global cracked ice shell concealing a subsurface saltwater ocean with more water than all of Earth.'
@@ -346,7 +447,8 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     orbitalDistanceAU: 5.204,
     visualRadius: 0.85,
     visualDistance: 17.5,
-    orbitalSpeed: 2.6,
+    orbitalSpeed: 1.3,
+    initialPhase: 0,
     rotationSpeed: 0.08,
     color: '#94a3b8',
     description: 'The largest moon in the Solar System—bigger than Mercury and Pluto—and the only known moon with its own intrinsic magnetic field.'
@@ -386,19 +488,76 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -140,
     moonsCount: 146,
     axialTiltDeg: 26.73,
-    orbitalInclinationDeg: 2.49,
+    orbitalInclinationDeg: 2.48446,
+    eccentricity: 0.0541506,
+    perihelionLongitudeDeg: 338.7169,
+    omegaNodeDeg: 113.71504,
+    meanAnomaly0Deg: 317.51238,
+    flatteningJ2: 0.09796,
     orbitalDistanceAU: 9.582,
     visualRadius: 5.5,
     visualDistance: 190,
     orbitalSpeed: 0.22,
     rotationSpeed: 0.42,
     color: '#e2d4a8',
-    moons: ['titan', 'enceladus'],
+    moons: [
+      'pan',
+      'daphnis',
+      'prometheus',
+      'pandora',
+      'janus',
+      'epimetheus',
+      'mimas',
+      'enceladus',
+      'tethys',
+      'dione',
+      'rhea',
+      'titan',
+      'hyperion',
+      'iapetus',
+    ],
     description: 'The jewel of the Solar System, encircled by an immense, dazzling ring system composed of billions of water ice fragments.',
+    atmosphere: {
+      color: '#fde68a',
+      density: 0.65,
+      haze: true
+    },
     rings: {
       innerRadius: 8.0,
-      outerRadius: 14.5
+      outerRadius: 14.5,
+      preset: 'saturn'
     }
+  },
+  mimas: {
+    id: 'mimas',
+    name: 'Mimas',
+    displayName: 'Mimas (Herschel Crater Moon)',
+    type: 'moon',
+    parentPlanetId: 'saturn',
+    diameterKm: 396,
+    massKg: '3.75 × 10¹⁹ kg',
+    gravityMs2: 0.064,
+    dayLengthHours: 22.6,
+    orbitalPeriodDays: 0.94,
+    meanTemperatureC: -209,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 1.57,
+    orbitalDistanceAU: 9.582,
+    visualRadius: 0.34,
+    visualDistance: 8.8,
+    orbitalSpeed: 5.8,
+    rotationSpeed: 0.16,
+    color: '#cbd5e1',
+    nameVi: 'Mimas',
+    nameEn: 'Mimas',
+    displayNameVi: 'Mimas (Mặt trăng Hố Herschel)',
+    displayNameEn: 'Mimas (Herschel Crater Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Saturn’s innermost major icy moon, sculpted by the colossal 130 km Herschel impact crater and clearing the Cassini Division via 2:1 orbital resonance.',
+    descriptionEn: 'Saturn’s innermost major icy moon, sculpted by the colossal 130 km Herschel impact crater and clearing the Cassini Division via 2:1 orbital resonance.',
+    descriptionVi: 'Vệ tinh lớn nằm sát vành đai Sao Thổ nhất, nổi bật với hố va chạm Herschel khổng lồ rộng 130 km và cộng hưởng quỹ đạo 2:1 tạo nên khe hở Cassini.'
   },
   titan: {
     id: 'titan',
@@ -423,7 +582,9 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     description: 'Saturn\'s largest moon, wrapped in a dense golden nitrogen atmosphere with liquid methane rivers, lakes, and dunes.',
     atmosphere: {
       color: '#fbbf24',
-      density: 1.5
+      density: 1.5,
+      clouds: true,
+      cloudColor: '#f59e0b'
     }
   },
   enceladus: {
@@ -448,6 +609,130 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     color: '#f8fafc',
     description: 'A brilliant white ice moon whose south polar cryovolcanoes spew gigantic plumes of water vapor and organic molecules into space.'
   },
+  tethys: {
+    id: 'tethys',
+    name: 'Tethys',
+    displayName: 'Tethys (Odysseus Basin)',
+    type: 'moon',
+    parentPlanetId: 'saturn',
+    diameterKm: 1062,
+    massKg: '6.17 × 10²⁰ kg',
+    gravityMs2: 0.146,
+    dayLengthHours: 45.3,
+    orbitalPeriodDays: 1.89,
+    meanTemperatureC: -187,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 1.12,
+    orbitalDistanceAU: 9.582,
+    visualRadius: 0.46,
+    visualDistance: 11.4,
+    orbitalSpeed: 4.1,
+    rotationSpeed: 0.13,
+    color: '#e2e8f0',
+    nameVi: 'Tethys',
+    nameEn: 'Tethys',
+    displayNameVi: 'Tethys (Hẻm vực Ithaca Chasma)',
+    displayNameEn: 'Tethys (Odysseus Basin)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'An almost pure water-ice moon scarred by the 450 km Odysseus crater and the 2,000 km Ithaca Chasma canyon stretching three-quarters around its globe.',
+    descriptionEn: 'An almost pure water-ice moon scarred by the 450 km Odysseus crater and the 2,000 km Ithaca Chasma canyon stretching three-quarters around its globe.',
+    descriptionVi: 'Vệ tinh cấu tạo gần như hoàn toàn từ băng nước tinh khiết, mang vết sẹo miệng hố Odysseus 450 km và hẻm núi Ithaca Chasma dài 2.000 km.'
+  },
+  dione: {
+    id: 'dione',
+    name: 'Dione',
+    displayName: 'Dione (Ice Cliffs Moon)',
+    type: 'moon',
+    parentPlanetId: 'saturn',
+    diameterKm: 1123,
+    massKg: '1.095 × 10²¹ kg',
+    gravityMs2: 0.232,
+    dayLengthHours: 65.7,
+    orbitalPeriodDays: 2.74,
+    meanTemperatureC: -186,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.02,
+    orbitalDistanceAU: 9.582,
+    visualRadius: 0.48,
+    visualDistance: 13.0,
+    orbitalSpeed: 3.4,
+    rotationSpeed: 0.11,
+    color: '#cbd5e1',
+    nameVi: 'Dione',
+    nameEn: 'Dione',
+    displayNameVi: 'Dione (Vách băng sáng)',
+    displayNameEn: 'Dione (Ice Cliffs Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Dense rocky-cored Saturnian moon laced with towering bright tectonic ice cliffs (chasmata) and faint oxygen exosphere.',
+    descriptionEn: 'Dense rocky-cored Saturnian moon laced with towering bright tectonic ice cliffs (chasmata) and faint oxygen exosphere.',
+    descriptionVi: 'Vệ tinh có lõi đá lớn của Sao Thổ với mạng lưới vách băng đứt gãy kiến tạo trắng xóa (chasmata) và tầng ngoại quyển oxy mỏng.'
+  },
+  rhea: {
+    id: 'rhea',
+    name: 'Rhea',
+    displayName: 'Rhea (Second Largest Saturn Moon)',
+    type: 'moon',
+    parentPlanetId: 'saturn',
+    diameterKm: 1527,
+    massKg: '2.31 × 10²¹ kg',
+    gravityMs2: 0.264,
+    dayLengthHours: 108.4,
+    orbitalPeriodDays: 4.52,
+    meanTemperatureC: -174,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.35,
+    orbitalDistanceAU: 9.582,
+    visualRadius: 0.54,
+    visualDistance: 15.6,
+    orbitalSpeed: 2.7,
+    rotationSpeed: 0.09,
+    color: '#d1d5db',
+    nameVi: 'Rhea',
+    nameEn: 'Rhea',
+    displayNameVi: 'Rhea (Vệ tinh lớn thứ hai Sao Thổ)',
+    displayNameEn: 'Rhea (Second Largest Saturn Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Saturn’s second-largest moon, a brightly reflective dirty-snowball world crisscrossed by wispy fracture canyons and bright ray craters.',
+    descriptionEn: 'Saturn’s second-largest moon, a brightly reflective dirty-snowball world crisscrossed by wispy fracture canyons and bright ray craters.',
+    descriptionVi: 'Vệ tinh lớn thứ hai của Sao Thổ, là khối cầu băng đá cổ đại phản xạ ánh sáng mạnh với nhiều hố va chạm tỏa tia sáng.'
+  },
+  iapetus: {
+    id: 'iapetus',
+    name: 'Iapetus',
+    displayName: 'Iapetus (Two-Tone Moon)',
+    type: 'moon',
+    parentPlanetId: 'saturn',
+    diameterKm: 1469,
+    massKg: '1.81 × 10²¹ kg',
+    gravityMs2: 0.223,
+    dayLengthHours: 1903.7,
+    orbitalPeriodDays: 79.32,
+    meanTemperatureC: -143,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 15.47,
+    orbitalDistanceAU: 9.582,
+    visualRadius: 0.52,
+    visualDistance: 23.5,
+    orbitalSpeed: 1.45,
+    rotationSpeed: 0.05,
+    color: '#9ca3af',
+    nameVi: 'Iapetus',
+    nameEn: 'Iapetus',
+    displayNameVi: 'Iapetus (Vệ tinh Âm-Dương hai màu)',
+    displayNameEn: 'Iapetus (Two-Tone Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Famous for its dramatic Yin-Yang dichotomy—coal-black Cassini Regio leading hemisphere versus dazzling white ice—plus a 20 km high equatorial mountain ridge.',
+    descriptionEn: 'Famous for its dramatic Yin-Yang dichotomy—coal-black Cassini Regio leading hemisphere versus dazzling white ice—plus a 20 km high equatorial mountain ridge.',
+    descriptionVi: 'Nổi tiếng với sự tương phản Âm-Dương kỳ lạ: bán cầu trước tối đen như than (Cassini Regio) đối lập bán cầu sau trắng tuyết cùng dãy núi xích đạo cao 20 km.'
+  },
   uranus: {
     id: 'uranus',
     name: 'Uranus',
@@ -461,18 +746,187 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -195,
     moonsCount: 28,
     axialTiltDeg: 97.77,
-    orbitalInclinationDeg: 0.77,
+    orbitalInclinationDeg: 0.76986,
+    eccentricity: 0.04716771,
+    perihelionLongitudeDeg: 96.73436,
+    omegaNodeDeg: 74.22988,
+    meanAnomaly0Deg: 142.26794,
+    flatteningJ2: 0.02293,
     orbitalDistanceAU: 19.22,
     visualRadius: 3.8,
     visualDistance: 240,
     orbitalSpeed: 0.15,
     rotationSpeed: -0.25,
     color: '#4b707d',
+    moons: ['miranda', 'ariel', 'umbriel', 'titania', 'oberon'],
     description: 'An ice giant orbiting on its side at a 98° tilt, with the coldest planetary atmosphere in the Solar System.',
     atmosphere: {
       color: '#7dd3fc',
       density: 0.8
+    },
+    rings: {
+      innerRadius: 5.0,
+      outerRadius: 8.4,
+      preset: 'uranus',
+      opacity: 0.58,
+      color: '#94a3b8',
+      bandCount: 13
     }
+  },
+  miranda: {
+    id: 'miranda',
+    name: 'Miranda',
+    displayName: 'Miranda (Verona Rupes Cliffs)',
+    type: 'moon',
+    parentPlanetId: 'uranus',
+    diameterKm: 472,
+    massKg: '6.4 × 10¹⁹ kg',
+    gravityMs2: 0.077,
+    dayLengthHours: 33.9,
+    orbitalPeriodDays: 1.41,
+    meanTemperatureC: -213,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 4.23,
+    orbitalDistanceAU: 19.22,
+    visualRadius: 0.3,
+    visualDistance: 9.8,
+    orbitalSpeed: 4.8,
+    rotationSpeed: 0.14,
+    color: '#cbd5e1',
+    nameVi: 'Miranda',
+    nameEn: 'Miranda',
+    displayNameVi: 'Miranda (Vách đá Verona Rupes)',
+    displayNameEn: 'Miranda (Verona Rupes Cliffs)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Uranus’s innermost major moon, a fractured patchwork world sporting Verona Rupes—the tallest known cliff in the Solar System at 20 km high.',
+    descriptionEn: 'Uranus’s innermost major moon, a fractured patchwork world sporting Verona Rupes—the tallest known cliff in the Solar System at 20 km high.',
+    descriptionVi: 'Vệ tinh lớn nằm trong cùng của Sao Thiên Vương với địa hình chắp vá kỳ dị và vách đá Verona Rupes cao 20 km—cao nhất Hệ Mặt Trời.'
+  },
+  ariel: {
+    id: 'ariel',
+    name: 'Ariel',
+    displayName: 'Ariel (Bright Canyon Moon)',
+    type: 'moon',
+    parentPlanetId: 'uranus',
+    diameterKm: 1158,
+    massKg: '1.25 × 10²¹ kg',
+    gravityMs2: 0.249,
+    dayLengthHours: 60.5,
+    orbitalPeriodDays: 2.52,
+    meanTemperatureC: -213,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.26,
+    orbitalDistanceAU: 19.22,
+    visualRadius: 0.4,
+    visualDistance: 12.2,
+    orbitalSpeed: 3.6,
+    rotationSpeed: 0.12,
+    color: '#e2e8f0',
+    nameVi: 'Ariel',
+    nameEn: 'Ariel',
+    displayNameVi: 'Ariel (Hẻm vực Băng sáng)',
+    displayNameEn: 'Ariel (Bright Canyon Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'The brightest and geologically youngest moon of Uranus, carved by deep interconnected rift valleys and smooth cryovolcanic plains.',
+    descriptionEn: 'The brightest and geologically youngest moon of Uranus, carved by deep interconnected rift valleys and smooth cryovolcanic plains.',
+    descriptionVi: 'Vệ tinh sáng nhất và có bề mặt trẻ nhất của Sao Thiên Vương, bị cắt xẻ bởi các thung lũng tách giãn sâu và đồng bằng băng núi lửa.'
+  },
+  umbriel: {
+    id: 'umbriel',
+    name: 'Umbriel',
+    displayName: 'Umbriel (Dark Moon)',
+    type: 'moon',
+    parentPlanetId: 'uranus',
+    diameterKm: 1169,
+    massKg: '1.28 × 10²¹ kg',
+    gravityMs2: 0.25,
+    dayLengthHours: 99.5,
+    orbitalPeriodDays: 4.14,
+    meanTemperatureC: -198,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.13,
+    orbitalDistanceAU: 19.22,
+    visualRadius: 0.4,
+    visualDistance: 14.8,
+    orbitalSpeed: 2.75,
+    rotationSpeed: 0.1,
+    color: '#64748b',
+    nameVi: 'Umbriel',
+    nameEn: 'Umbriel',
+    displayNameVi: 'Umbriel (Vệ tinh Bóng tối)',
+    displayNameEn: 'Umbriel (Dark Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Uranus’s darkest major moon, coated in ancient radiation-darkened organics except for the mysterious bright polar ring inside Wunda crater.',
+    descriptionEn: 'Uranus’s darkest major moon, coated in ancient radiation-darkened organics except for the mysterious bright polar ring inside Wunda crater.',
+    descriptionVi: 'Vệ tinh tối màu nhất trong nhóm vệ tinh lớn của Sao Thiên Vương, nổi bật với vòng tròn băng sáng bí ẩn bên trong miệng hố Wunda.'
+  },
+  titania: {
+    id: 'titania',
+    name: 'Titania',
+    displayName: 'Titania (Largest Uranian Moon)',
+    type: 'moon',
+    parentPlanetId: 'uranus',
+    diameterKm: 1577,
+    massKg: '3.40 × 10²¹ kg',
+    gravityMs2: 0.367,
+    dayLengthHours: 209.0,
+    orbitalPeriodDays: 8.71,
+    meanTemperatureC: -203,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.34,
+    orbitalDistanceAU: 19.22,
+    visualRadius: 0.5,
+    visualDistance: 18.2,
+    orbitalSpeed: 2.0,
+    rotationSpeed: 0.08,
+    color: '#cbd5e1',
+    nameVi: 'Titania',
+    nameEn: 'Titania',
+    displayNameVi: 'Titania (Vệ tinh lớn nhất Thiên Vương)',
+    displayNameEn: 'Titania (Largest Uranian Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Uranus’s largest moon (8th largest in the Solar System), featuring the 1,500 km Messina Chasmata fault scarps formed as its interior froze and expanded.',
+    descriptionEn: 'Uranus’s largest moon (8th largest in the Solar System), featuring the 1,500 km Messina Chasmata fault scarps formed as its interior froze and expanded.',
+    descriptionVi: 'Vệ tinh lớn nhất của Sao Thiên Vương, sở hữu khe đứt gãy Messina Chasmata dài 1.500 km hình thành khi lớp vỏ băng giãn nở trong quá khứ.'
+  },
+  oberon: {
+    id: 'oberon',
+    name: 'Oberon',
+    displayName: 'Oberon (Outer Uranian Moon)',
+    type: 'moon',
+    parentPlanetId: 'uranus',
+    diameterKm: 1523,
+    massKg: '3.08 × 10²¹ kg',
+    gravityMs2: 0.354,
+    dayLengthHours: 323.1,
+    orbitalPeriodDays: 13.46,
+    meanTemperatureC: -200,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.06,
+    orbitalDistanceAU: 19.22,
+    visualRadius: 0.48,
+    visualDistance: 21.6,
+    orbitalSpeed: 1.55,
+    rotationSpeed: 0.06,
+    color: '#a89f99',
+    nameVi: 'Oberon',
+    nameEn: 'Oberon',
+    displayNameVi: 'Oberon (Vệ tinh ngoài Thiên Vương)',
+    displayNameEn: 'Oberon (Outer Uranian Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Outermost and second-largest major moon of Uranus, heavily cratered with dark carbonaceous deposits flooring Hamlet and Othello craters.',
+    descriptionEn: 'Outermost and second-largest major moon of Uranus, heavily cratered with dark carbonaceous deposits flooring Hamlet and Othello craters.',
+    descriptionVi: 'Vệ tinh lớn nằm ngoài cùng của Sao Thiên Vương, mang đầy miệng hố cổ đại với lớp trầm tích cacbon tối màu dưới đáy hố Hamlet.'
   },
   neptune: {
     id: 'neptune',
@@ -487,19 +941,63 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -201,
     moonsCount: 16,
     axialTiltDeg: 28.32,
-    orbitalInclinationDeg: 1.77,
+    orbitalInclinationDeg: 1.76917,
+    eccentricity: 0.00858587,
+    perihelionLongitudeDeg: 273.24966,
+    omegaNodeDeg: 131.72169,
+    meanAnomaly0Deg: 259.90868,
+    flatteningJ2: 0.01708,
     orbitalDistanceAU: 30.05,
     visualRadius: 3.7,
     visualDistance: 290,
     orbitalSpeed: 0.11,
     rotationSpeed: 0.26,
     color: '#3a86ff',
-    moons: ['triton'],
+    moons: ['proteus', 'triton', 'nereid'],
     description: 'The outermost major planet, an intense azure world wracked by supersonic winds reaching over 2,100 km/h.',
     atmosphere: {
       color: '#38bdf8',
       density: 0.9
+    },
+    rings: {
+      innerRadius: 4.8,
+      outerRadius: 7.8,
+      preset: 'neptune',
+      opacity: 0.36,
+      color: '#7dd3fc',
+      bandCount: 5
     }
+  },
+  proteus: {
+    id: 'proteus',
+    name: 'Proteus',
+    displayName: 'Proteus (Polyhedral Neptunian Moon)',
+    type: 'moon',
+    parentPlanetId: 'neptune',
+    diameterKm: 420,
+    massKg: '4.4 × 10¹⁹ kg',
+    gravityMs2: 0.07,
+    dayLengthHours: 26.9,
+    orbitalPeriodDays: 1.12,
+    meanTemperatureC: -222,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 0.52,
+    orbitalDistanceAU: 30.05,
+    visualRadius: 0.32,
+    visualDistance: 6.4,
+    orbitalSpeed: 5.1,
+    rotationSpeed: 0.14,
+    color: '#78716c',
+    nameVi: 'Proteus',
+    nameEn: 'Proteus',
+    displayNameVi: 'Proteus (Vệ tinh đa diện Hải Vương)',
+    displayNameEn: 'Proteus (Polyhedral Neptunian Moon)',
+    typeVi: 'Vệ Tinh Băng',
+    typeEn: 'Icy Moon',
+    description: 'Neptune’s largest inner moon, as dark as soot and nearly as large as a body can grow without gravity pulling it into a sphere.',
+    descriptionEn: 'Neptune’s largest inner moon, as dark as soot and nearly as large as a body can grow without gravity pulling it into a sphere.',
+    descriptionVi: 'Vệ tinh vòng trong lớn nhất của Sao Hải Vương, tối đen như muội than và có hình khối đa diện ở ngưỡng giới hạn trước khi tự sụp thành hình cầu.'
   },
   triton: {
     id: 'triton',
@@ -515,10 +1013,11 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     meanTemperatureC: -235,
     moonsCount: 0,
     axialTiltDeg: 0,
+    orbitalInclinationDeg: 156.8,
     orbitalDistanceAU: 30.05,
     visualRadius: 0.55,
     visualDistance: 8.5,
-    orbitalSpeed: -3.2, // Retrograde orbit
+    orbitalSpeed: 3.2, // 156.8° inclination produces true retrograde motion in SimulationClock
     rotationSpeed: 0.1,
     color: '#c4b5fd',
     description: 'Neptune\'s largest moon, a captured Kuiper Belt dwarf planet orbiting backward with active nitrogen ice geysers and cantaloupe terrain.'
@@ -988,8 +1487,453 @@ export const CELESTIAL_BODIES: Record<string, CelestialBodyData> = {
     mythologyEn: 'Bronze-Age zodiacal Bull featuring the V-shaped Hyades face around orange giant Aldebaran, the Pleiades (M45) Seven Sisters, and the Crab Nebula (M1) pulsar remnant.',
     neighborConstellations: ['constellation_orion', 'constellation_leo'],
     description: 'Historic zodiacal Bull home to fiery orange giant Aldebaran, the jewel-like Pleiades star cluster (M45), and the Crab Nebula supernova remnant (M1).'
-  }
+  },
+  comet_halley: {
+    id: 'comet_halley',
+    name: "Halley's Comet (1P)",
+    displayName: '1P/Halley',
+    type: 'comet',
+    diameterKm: 11,
+    massKg: '2.2 × 10¹⁴ kg',
+    gravityMs2: 0.0005,
+    dayLengthHours: 52.8,
+    orbitalPeriodDays: 27510,
+    meanTemperatureC: -70,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 18.5,
+    eccentricity: 0.68,
+    initialPhase: 0.42,
+    perihelionLongitudeDeg: 28,
+    orbitalDistanceAU: 17.83,
+    visualRadius: 0.48,
+    visualDistance: 122,
+    orbitalSpeed: -0.34,
+    rotationSpeed: 0.4,
+    color: '#67e8f9',
+    emissiveColor: '#38bdf8',
+    description: 'Famous short-period retrograde comet returning every ~75.3 years with twin ionized plasma and curved silicate dust tails near perihelion.'
+  },
+  comet_halebopp: {
+    id: 'comet_halebopp',
+    name: 'Comet Hale-Bopp',
+    displayName: 'C/1995 O1 (Hale-Bopp)',
+    type: 'comet',
+    diameterKm: 60,
+    massKg: '1.3 × 10¹⁶ kg',
+    gravityMs2: 0.002,
+    dayLengthHours: 11.4,
+    orbitalPeriodDays: 925000,
+    meanTemperatureC: -95,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 31.0,
+    eccentricity: 0.66,
+    initialPhase: -0.55,
+    perihelionLongitudeDeg: 152,
+    orbitalDistanceAU: 186.0,
+    visualRadius: 0.62,
+    visualDistance: 165,
+    orbitalSpeed: 0.21,
+    rotationSpeed: 0.55,
+    color: '#bae6fd',
+    emissiveColor: '#60a5fa',
+    description: 'Massive long-period Great Comet featuring a 60 km nucleus, sodium-rich third tail signature, and brilliant blue CO+ ion plume.'
+  },
+  comet_neowise: {
+    id: 'comet_neowise',
+    name: 'Comet NEOWISE',
+    displayName: 'C/2020 F3 (NEOWISE)',
+    type: 'comet',
+    diameterKm: 5,
+    massKg: '3.5 × 10¹³ kg',
+    gravityMs2: 0.0003,
+    dayLengthHours: 7.5,
+    orbitalPeriodDays: 2470000,
+    meanTemperatureC: -40,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 25.5,
+    eccentricity: 0.70,
+    initialPhase: 0.85,
+    perihelionLongitudeDeg: 268,
+    orbitalDistanceAU: 358.0,
+    visualRadius: 0.44,
+    visualDistance: 142,
+    orbitalSpeed: 0.27,
+    rotationSpeed: 0.48,
+    color: '#fef08a',
+    emissiveColor: '#fbbf24',
+    description: 'Sun-grazing long-period comet plunging to 0.295 AU inside Mercury orbit, unfolding twin golden dust and cyan ion tails.'
+  },
+  dwarf_ceres: {
+    id: 'dwarf_ceres',
+    name: 'Ceres',
+    displayName: 'Ceres (Asteroid Belt Dwarf)',
+    type: 'dwarf_planet',
+    diameterKm: 939,
+    massKg: '9.38 × 10²⁰ kg',
+    gravityMs2: 0.28,
+    dayLengthHours: 9.07,
+    orbitalPeriodDays: 1680,
+    meanTemperatureC: -105,
+    moonsCount: 0,
+    axialTiltDeg: 4.0,
+    orbitalInclinationDeg: 10.6,
+    eccentricity: 0.076,
+    initialPhase: 0.65,
+    perihelionLongitudeDeg: 73.6,
+    orbitalDistanceAU: 2.77,
+    visualRadius: 0.78,
+    visualDistance: 116,
+    orbitalSpeed: 0.36,
+    rotationSpeed: 0.65,
+    color: '#9ca3af',
+    emissiveColor: '#67e8f9',
+    description: 'The largest body in the main asteroid belt between Mars and Jupiter, featuring bright sodium-carbonate domes in Occator Crater.'
+  },
+  dwarf_pluto: {
+    id: 'dwarf_pluto',
+    name: 'Pluto',
+    displayName: 'Pluto & Charon (Binary Dwarf)',
+    type: 'dwarf_planet',
+    diameterKm: 2376,
+    massKg: '1.303 × 10²² kg',
+    gravityMs2: 0.62,
+    dayLengthHours: 153.3,
+    orbitalPeriodDays: 90560,
+    meanTemperatureC: -229,
+    moonsCount: 5,
+    moons: ['styx', 'nix', 'kerberos', 'hydra'],
+    axialTiltDeg: 122.5,
+    orbitalInclinationDeg: 17.16,
+    eccentricity: 0.249,
+    initialPhase: -0.45,
+    perihelionLongitudeDeg: 113.8,
+    orbitalDistanceAU: 39.48,
+    visualRadius: 1.05,
+    visualDistance: 335,
+    orbitalSpeed: 0.085,
+    rotationSpeed: 0.14,
+    color: '#d6bfa8',
+    emissiveColor: '#f59e0b',
+    description: 'An icy nitrogen-glacier dwarf world locked in a mutual tidal waltz with Charon around an external shared barycenter in space.'
+  },
+  dwarf_haumea: {
+    id: 'dwarf_haumea',
+    name: 'Haumea',
+    displayName: 'Haumea (Ellipsoid + Ring)',
+    type: 'dwarf_planet',
+    diameterKm: 1560,
+    massKg: '4.01 × 10²¹ kg',
+    gravityMs2: 0.4,
+    dayLengthHours: 3.92,
+    orbitalPeriodDays: 103774,
+    meanTemperatureC: -241,
+    moonsCount: 2,
+    axialTiltDeg: 126.0,
+    orbitalInclinationDeg: 28.2,
+    eccentricity: 0.191,
+    initialPhase: 1.9,
+    perihelionLongitudeDeg: 240.2,
+    orbitalDistanceAU: 43.2,
+    visualRadius: 0.92,
+    visualDistance: 368,
+    orbitalSpeed: 0.074,
+    rotationSpeed: 1.15,
+    color: '#e2e8f0',
+    emissiveColor: '#a5f3fc',
+    description: 'A rapid 3.9-hour rotator stretched into a rugby-ball triaxial ellipsoid of crystalline water ice surrounded by its own narrow dust ring.'
+  },
+  dwarf_makemake: {
+    id: 'dwarf_makemake',
+    name: 'Makemake',
+    displayName: 'Makemake (Kuiper Dwarf)',
+    type: 'dwarf_planet',
+    diameterKm: 1430,
+    massKg: '3.1 × 10²¹ kg',
+    gravityMs2: 0.5,
+    dayLengthHours: 22.8,
+    orbitalPeriodDays: 111845,
+    meanTemperatureC: -239,
+    moonsCount: 1,
+    axialTiltDeg: 29.0,
+    orbitalInclinationDeg: 29.0,
+    eccentricity: 0.158,
+    initialPhase: -2.15,
+    perihelionLongitudeDeg: 294.8,
+    orbitalDistanceAU: 45.8,
+    visualRadius: 0.88,
+    visualDistance: 392,
+    orbitalSpeed: 0.068,
+    rotationSpeed: 0.25,
+    color: '#d97757',
+    emissiveColor: '#fb923c',
+    description: 'A bright methane-coated classical Kuiper Belt world colored by reddish tholins irradiated over billions of years.'
+  },
+  dwarf_eris: {
+    id: 'dwarf_eris',
+    name: 'Eris',
+    displayName: 'Eris (Scattered Disc Dwarf)',
+    type: 'dwarf_planet',
+    diameterKm: 2326,
+    massKg: '1.646 × 10²² kg',
+    gravityMs2: 0.82,
+    dayLengthHours: 25.9,
+    orbitalPeriodDays: 204199,
+    meanTemperatureC: -243,
+    moonsCount: 1,
+    moons: ['dysnomia'],
+    axialTiltDeg: 78.0,
+    orbitalInclinationDeg: 44.04,
+    eccentricity: 0.441,
+    initialPhase: 3.1,
+    perihelionLongitudeDeg: 151.6,
+    orbitalDistanceAU: 67.8,
+    visualRadius: 1.02,
+    visualDistance: 445,
+    orbitalSpeed: 0.052,
+    rotationSpeed: 0.22,
+    color: '#f1f5f9',
+    emissiveColor: '#c4b5fd',
+    description: 'The most massive known dwarf planet on an extreme 44° scattered-disc orbit whose discovery triggered the 2006 IAU planet definition.'
+  },
+  comet_67p: {
+    id: 'comet_67p',
+    name: '67P/Churyumov-Gerasimenko',
+    displayName: '67P/Churyumov-Gerasimenko',
+    type: 'comet',
+    diameterKm: 4.1,
+    massKg: '9.98 × 10¹² kg',
+    gravityMs2: 0.00016,
+    dayLengthHours: 12.4,
+    orbitalPeriodDays: 2352,
+    meanTemperatureC: -68,
+    moonsCount: 0,
+    axialTiltDeg: 52.0,
+    orbitalInclinationDeg: 7.04,
+    eccentricity: 0.641,
+    initialPhase: 1.35,
+    perihelionLongitudeDeg: 108,
+    orbitalDistanceAU: 3.46,
+    visualRadius: 0.44,
+    visualDistance: 132,
+    orbitalSpeed: 0.42,
+    rotationSpeed: 0.45,
+    color: '#93c5fd',
+    emissiveColor: '#38bdf8',
+    nameVi: 'Sao chổi 67P',
+    nameEn: '67P/Churyumov-Gerasimenko',
+    displayNameVi: '67P/Churyumov-Gerasimenko (Nhân đôi Rosetta)',
+    displayNameEn: '67P/Churyumov-Gerasimenko',
+    typeVi: 'Sao Chổi',
+    typeEn: 'Comet',
+    description: 'Bilobed Jupiter-family contact-binary comet explored closely by ESA’s Rosetta orbiter and Philae lander, venting water vapor and CO2 jets from its neck.',
+    descriptionEn: 'Bilobed Jupiter-family contact-binary comet explored closely by ESA’s Rosetta orbiter and Philae lander, venting water vapor and CO2 jets from its neck.',
+    descriptionVi: 'Sao chổi hai thùy hình "vịt cao su" được tàu Rosetta và trạm đổ bộ Philae của ESA khám phá trực tiếp, phun luồng hơi nước và bụi từ vùng cổ nối.'
+  },
+  dwarf_sedna: {
+    id: 'dwarf_sedna',
+    name: 'Sedna',
+    displayName: '90377 Sedna (Inner Oort World)',
+    type: 'dwarf_planet',
+    diameterKm: 995,
+    massKg: '~1.0 × 10²¹ kg',
+    gravityMs2: 0.35,
+    dayLengthHours: 10.3,
+    orbitalPeriodDays: 4164000,
+    meanTemperatureC: -240,
+    moonsCount: 0,
+    axialTiltDeg: 0,
+    orbitalInclinationDeg: 11.93,
+    eccentricity: 0.72,
+    initialPhase: 0.7,
+    perihelionLongitudeDeg: 311.3,
+    orbitalDistanceAU: 506.0,
+    visualRadius: 0.78,
+    visualDistance: 460,
+    orbitalSpeed: 0.032,
+    rotationSpeed: 0.35,
+    color: '#c2410c',
+    emissiveColor: '#fb7185',
+    nameVi: 'Sedna',
+    nameEn: 'Sedna',
+    displayNameVi: '90377 Sedna (Đám mây Oort trong)',
+    displayNameEn: '90377 Sedna (Inner Oort World)',
+    typeVi: 'Hành Tinh Lùn',
+    typeEn: 'Dwarf Planet',
+    description: 'Deep-red detached trans-Neptunian dwarf world on an extraordinary 11,400-year elliptical orbit reaching 937 AU toward the inner Oort Cloud.',
+    descriptionEn: 'Deep-red detached trans-Neptunian dwarf world on an extraordinary 11,400-year elliptical orbit reaching 937 AU toward the inner Oort Cloud.',
+    descriptionVi: 'Thiên thể đỏ thẫm tách rời ngoài Sao Hải Vương trên quỹ đạo elip cực dẹt chu kỳ 11.400 năm, vươn tới rìa trong Đám mây Oort.'
+  },
+  vesta: {
+    id: 'vesta',
+    name: '4 Vesta',
+    displayName: '4 Vesta (Protoplanet)',
+    type: 'asteroid',
+    diameterKm: 525,
+    massKg: '2.59 × 10²⁰ kg',
+    gravityMs2: 0.25,
+    dayLengthHours: 5.34,
+    orbitalPeriodDays: 1325,
+    meanTemperatureC: -188,
+    moonsCount: 0,
+    axialTiltDeg: 29.0,
+    orbitalInclinationDeg: 7.14,
+    eccentricity: 0.089,
+    initialPhase: 0.9,
+    perihelionLongitudeDeg: 151,
+    orbitalDistanceAU: 2.36,
+    visualRadius: 0.62,
+    visualDistance: 109,
+    orbitalSpeed: 0.41,
+    rotationSpeed: 0.72,
+    color: '#cbd5e1',
+    emissiveColor: '#94a3b8',
+    nameVi: '4 Vesta',
+    nameEn: '4 Vesta',
+    displayNameVi: '4 Vesta (Tiền hành tinh Vành đai)',
+    displayNameEn: '4 Vesta (Protoplanet)',
+    typeVi: 'Tiểu Hành Tinh',
+    typeEn: 'Asteroid',
+    description: 'Second-most-massive body in the asteroid belt, a differentiated basaltic protoplanet scarred by the 500 km Rheasilvia impact basin.',
+    descriptionEn: 'Second-most-massive body in the asteroid belt, a differentiated basaltic protoplanet scarred by the 500 km Rheasilvia impact basin.',
+    descriptionVi: 'Thiên thể nặng thứ hai vành đai tiểu hành tinh, một tiền hành tinh phân hóa lớp vỏ bazan với bồn địa va chạm Rheasilvia rộng 500 km.'
+  },
+  pallas: {
+    id: 'pallas',
+    name: '2 Pallas',
+    displayName: '2 Pallas (Inclined Asteroid)',
+    type: 'asteroid',
+    diameterKm: 512,
+    massKg: '2.04 × 10²⁰ kg',
+    gravityMs2: 0.21,
+    dayLengthHours: 7.81,
+    orbitalPeriodDays: 1686,
+    meanTemperatureC: -109,
+    moonsCount: 0,
+    axialTiltDeg: 84.0,
+    orbitalInclinationDeg: 34.8,
+    eccentricity: 0.231,
+    initialPhase: 2.4,
+    perihelionLongitudeDeg: 310,
+    orbitalDistanceAU: 2.77,
+    visualRadius: 0.58,
+    visualDistance: 118,
+    orbitalSpeed: 0.35,
+    rotationSpeed: 0.58,
+    color: '#94a3b8',
+    emissiveColor: '#64748b',
+    nameVi: '2 Pallas',
+    nameEn: '2 Pallas',
+    displayNameVi: '2 Pallas (Tiểu hành tinh nghiêng 35°)',
+    displayNameEn: '2 Pallas (Inclined Asteroid)',
+    typeVi: 'Tiểu Hành Tinh',
+    typeEn: 'Asteroid',
+    description: 'Third-largest asteroid belt world, following a steep 34.8° inclined orbit and covered in heavily cratered silicate-ice terrain.',
+    descriptionEn: 'Third-largest asteroid belt world, following a steep 34.8° inclined orbit and covered in heavily cratered silicate-ice terrain.',
+    descriptionVi: 'Tiểu hành tinh lớn thứ ba trong vành đai chính với quỹ đạo nghiêng dốc 34,8° và bề mặt silicat phủ dày miệng hố va chạm.'
+  },
+  psyche: {
+    id: 'psyche',
+    name: '16 Psyche',
+    displayName: '16 Psyche (Metallic Core)',
+    type: 'asteroid',
+    diameterKm: 222,
+    massKg: '2.29 × 10¹⁹ kg',
+    gravityMs2: 0.14,
+    dayLengthHours: 4.2,
+    orbitalPeriodDays: 1825,
+    meanTemperatureC: -113,
+    moonsCount: 0,
+    axialTiltDeg: 95.0,
+    orbitalInclinationDeg: 3.1,
+    eccentricity: 0.134,
+    initialPhase: -1.4,
+    perihelionLongitudeDeg: 228,
+    orbitalDistanceAU: 2.92,
+    visualRadius: 0.48,
+    visualDistance: 123,
+    orbitalSpeed: 0.33,
+    rotationSpeed: 0.85,
+    color: '#d6d3d1',
+    emissiveColor: '#fbbf24',
+    nameVi: '16 Psyche',
+    nameEn: '16 Psyche',
+    displayNameVi: '16 Psyche (Lõi Kim loại)',
+    displayNameEn: '16 Psyche (Metallic Core)',
+    typeVi: 'Tiểu Hành Tinh Kim Loại',
+    typeEn: 'Metallic Asteroid',
+    description: 'Iron-nickel-rich M-type asteroid believed to be the exposed protoplanetary core of an ancient shattered world, target of NASA’s Psyche mission.',
+    descriptionEn: 'Iron-nickel-rich M-type asteroid believed to be the exposed protoplanetary core of an ancient shattered world, target of NASA’s Psyche mission.',
+    descriptionVi: 'Tiểu hành tinh loại M giàu sắt-niken, được cho là lõi kim loại lộ thiên của một tiền hành tinh cổ đại vỡ vụn—mục tiêu sứ mệnh NASA Psyche.'
+  },
+  bennu: {
+    id: 'bennu',
+    name: '101955 Bennu',
+    displayName: '101955 Bennu (Near-Earth Rubble Pile)',
+    type: 'asteroid',
+    diameterKm: 0.49,
+    massKg: '7.33 × 10¹⁰ kg',
+    gravityMs2: 0.00008,
+    dayLengthHours: 4.3,
+    orbitalPeriodDays: 436.6,
+    meanTemperatureC: 0,
+    moonsCount: 0,
+    axialTiltDeg: 177.6,
+    orbitalInclinationDeg: 6.03,
+    eccentricity: 0.204,
+    initialPhase: -0.65,
+    perihelionLongitudeDeg: 66,
+    orbitalDistanceAU: 1.126,
+    visualRadius: 0.36,
+    visualDistance: 78,
+    orbitalSpeed: 0.82,
+    rotationSpeed: -0.9,
+    color: '#57534e',
+    emissiveColor: '#f97316',
+    nameVi: '101955 Bennu',
+    nameEn: '101955 Bennu',
+    displayNameVi: '101955 Bennu (Tiểu hành tinh gần Trái Đất)',
+    displayNameEn: '101955 Bennu (Near-Earth Rubble Pile)',
+    typeVi: 'Tiểu Hành Tinh NEA',
+    typeEn: 'Near-Earth Asteroid',
+    description: 'Spinning-top carbonaceous rubble-pile near-Earth asteroid sampled by NASA’s OSIRIS-REx mission, revealing prebiotic organics and water-bearing clays.',
+    descriptionEn: 'Spinning-top carbonaceous rubble-pile near-Earth asteroid sampled by NASA’s OSIRIS-REx mission, revealing prebiotic organics and water-bearing clays.',
+    descriptionVi: 'Tiểu hành tinh gần Trái Đất dạng đống đá vụn hình con quay giàu cacbon, nơi tàu OSIRIS-REx thu mẫu chứa hợp chất hữu cơ tiền sinh học.'
+  },
+  ...NEW_PLANETARY_MOONS,
+  dwarf_quaoar: {
+    ...QUAOAR_CELESTIAL_ENTRY,
+    rings: QUAOAR_CELESTIAL_ENTRY.rings
+      ? { ...QUAOAR_CELESTIAL_ENTRY.rings, preset: 'quaoar' }
+      : undefined,
+  },
 };
+
+export const DWARF_KEYS = [
+  'dwarf_ceres',
+  'dwarf_pluto',
+  'dwarf_haumea',
+  'dwarf_makemake',
+  'dwarf_eris',
+  'dwarf_quaoar',
+  'dwarf_sedna'
+] as const;
+
+export const COMET_KEYS = [
+  'comet_halley',
+  'comet_halebopp',
+  'comet_neowise',
+  'comet_67p'
+] as const;
+
+export const ASTEROID_KEYS = [
+  'vesta',
+  'pallas',
+  'psyche',
+  'bennu'
+] as const;
 
 export const CONSTELLATION_KEYS = [
   'constellation_orion',
@@ -1019,13 +1963,26 @@ export const MOON_KEYS = [
   'moon',
   'phobos',
   'deimos',
+  'amalthea',
   'io',
   'europa',
   'ganymede',
   'callisto',
-  'titan',
+  'mimas',
   'enceladus',
-  'triton'
+  'tethys',
+  'dione',
+  'rhea',
+  'titan',
+  'iapetus',
+  'miranda',
+  'ariel',
+  'umbriel',
+  'titania',
+  'oberon',
+  'proteus',
+  'triton',
+  ...NEW_PLANETARY_MOON_KEYS
 ] as const;
 
 export const TOUR_SEQUENCE = [
@@ -1050,11 +2007,133 @@ export const ALL_CELESTIAL_KEYS = [
   'sun',
   ...PLANET_KEYS,
   ...MOON_KEYS,
+  ...DWARF_KEYS,
+  ...COMET_KEYS,
+  ...ASTEROID_KEYS,
   ...SPACECRAFT_KEYS,
   ...CONSTELLATION_KEYS,
   'blackhole',
   'pulsar'
 ] as const;
+
+export interface LaplaceResonanceState {
+  ioPhaseRad: number;
+  europaPhaseRad: number;
+  ganymedePhaseRad: number;
+  laplaceInvariantRad: number;
+  ioEuropaConjunction: boolean;
+  ioGanymedeConjunction: boolean;
+  pulseIntensity: number;
+}
+
+const TWO_PI = Math.PI * 2;
+
+function normalizeAngleRad(rad: number): number {
+  const m = rad % TWO_PI;
+  return m < 0 ? m + TWO_PI : m;
+}
+
+/**
+ * Evaluates the 1:2:4 Laplace orbital resonance for Io, Europa, and Ganymede.
+ * Satisfies λ_Io - 3*λ_Europa + 2*λ_Ganymede = π identically across simulation time.
+ */
+export function evaluateLaplaceResonance(simTime: number): LaplaceResonanceState {
+  const safeTime = Number.isFinite(simTime) ? simTime : 0;
+  const io = CELESTIAL_BODIES.io;
+  const europa = CELESTIAL_BODIES.europa;
+  const ganymede = CELESTIAL_BODIES.ganymede;
+
+  const ioPhaseRad = normalizeAngleRad(safeTime * io.orbitalSpeed * 0.1 + (io.initialPhase ?? 0));
+  const europaPhaseRad = normalizeAngleRad(safeTime * europa.orbitalSpeed * 0.1 + (europa.initialPhase ?? 0));
+  const ganymedePhaseRad = normalizeAngleRad(safeTime * ganymede.orbitalSpeed * 0.1 + (ganymede.initialPhase ?? 0));
+
+  const laplaceInvariantRad = normalizeAngleRad(ioPhaseRad - 3 * europaPhaseRad + 2 * ganymedePhaseRad);
+  const ioEuropaAlign = Math.cos(ioPhaseRad - europaPhaseRad);
+  const ioGanymedeAlign = Math.cos(ioPhaseRad - ganymedePhaseRad);
+
+  const ioEuropaConjunction = ioEuropaAlign > 0.94;
+  const ioGanymedeConjunction = ioGanymedeAlign > 0.94;
+  const peak = Math.max(ioEuropaAlign, ioGanymedeAlign);
+  const pulseIntensity = peak > 0.85 ? Math.max(0, Math.min(1, (peak - 0.85) / 0.15)) : 0;
+
+  return {
+    ioPhaseRad,
+    europaPhaseRad,
+    ganymedePhaseRad,
+    laplaceInvariantRad,
+    ioEuropaConjunction,
+    ioGanymedeConjunction,
+    pulseIntensity
+  };
+}
+
+/**
+ * Computes a moon's offset relative to its parent planet after applying parent axialTiltDeg around +X.
+ * Zero heap allocations; writes directly into `out`.
+ */
+export function computeMoonEquatorialOffset(
+  moonData: CelestialBodyData,
+  parentTiltDeg: number,
+  simTime: number,
+  out: Vector3
+): Vector3 {
+  computeEllipticalOrbitPosition(
+    {
+      distance: moonData.visualDistance,
+      speed: moonData.orbitalSpeed,
+      eccentricity: moonData.eccentricity ?? 0.02,
+      inclinationDeg: moonData.orbitalInclinationDeg ?? 1.5,
+      initialPhase: moonData.initialPhase ?? 0
+    },
+    simTime,
+    out
+  );
+
+  if (parentTiltDeg !== 0) {
+    const tiltRad = degToRad(parentTiltDeg);
+    const cosT = Math.cos(tiltRad);
+    const sinT = Math.sin(tiltRad);
+    const y = out.y * cosT - out.z * sinT;
+    const z = out.y * sinT + out.z * cosT;
+    out.y = y;
+    out.z = z;
+  }
+  return out;
+}
+
+/**
+ * Computes heliocentric position for bodies defined via CelestialBodyData (asteroids, 67P, Sedna).
+ * Applies perihelionLongitudeDeg rotation around +Y so OrbitLine and live body align 1-to-1.
+ */
+export function computePerihelionOrbitPosition(
+  body: CelestialBodyData,
+  simTime: number,
+  out: Vector3
+): Vector3 {
+  computeEllipticalOrbitPosition(
+    {
+      distance: body.visualDistance,
+      speed: body.orbitalSpeed,
+      eccentricity: body.eccentricity ?? (body.type === 'rocky' ? 0.04 : 0.01),
+      inclinationDeg: body.orbitalInclinationDeg ?? 0.0,
+      initialPhase: body.initialPhase ?? 0.0
+    },
+    simTime,
+    out
+  );
+
+  const omegaDeg = body.perihelionLongitudeDeg ?? 0;
+  if (omegaDeg !== 0) {
+    const omegaRad = degToRad(omegaDeg);
+    const cosO = Math.cos(omegaRad);
+    const sinO = Math.sin(omegaRad);
+    const rx = out.x * cosO + out.z * sinO;
+    const rz = -out.x * sinO + out.z * cosO;
+    out.x = rx;
+    out.z = rz;
+  }
+  return out;
+}
 
 export interface LocalizedCelestialBodyData extends Omit<CelestialBodyData, 'type'> {
   type: string;
@@ -1069,12 +2148,19 @@ export function getLocalizedBodyData(id: string): LocalizedCelestialBodyData {
   const type = t(`celestial.${id}.type`);
   const description = t(`celestial.${id}.description`);
 
+  const fallbackName = (isVi ? base?.nameVi : base?.nameEn) ?? base?.name ?? id;
+  const fallbackDisplayName =
+    (isVi ? base?.displayNameVi : base?.displayNameEn) ?? base?.displayName ?? id;
+  const fallbackType = (isVi ? base?.typeVi : base?.typeEn) ?? base?.type ?? 'celestial';
+  const fallbackDescription =
+    (isVi ? base?.descriptionVi : base?.descriptionEn) ?? base?.description ?? '';
+
   return {
     ...base,
-    name: name.startsWith('celestial.') ? (base?.name || id) : name,
-    displayName: displayName.startsWith('celestial.') ? (base?.displayName || id) : displayName,
-    type: type.startsWith('celestial.') ? (base?.type || 'celestial') : type,
-    description: description.startsWith('celestial.') ? (base?.description || '') : description,
+    name: name.startsWith('celestial.') ? fallbackName : name,
+    displayName: displayName.startsWith('celestial.') ? fallbackDisplayName : displayName,
+    type: type.startsWith('celestial.') ? fallbackType : type,
+    description: description.startsWith('celestial.') ? fallbackDescription : description,
     brightestStar: (isVi ? base?.brightestStarVi : base?.brightestStarEn) ?? base?.brightestStar,
     deepSkyObjects: (isVi ? base?.deepSkyObjectsVi : base?.deepSkyObjectsEn) ?? base?.deepSkyObjects,
     distanceLightYears:

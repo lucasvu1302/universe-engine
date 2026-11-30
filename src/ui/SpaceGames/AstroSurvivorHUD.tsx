@@ -1,12 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, Shield, Sparkles, Trophy, RotateCcw, ArrowLeft, Flame } from 'lucide-react';
+import { Coins, Heart, Shield, Sparkles, Trophy, RotateCcw, ArrowLeft, Flame, Wrench, X } from 'lucide-react';
 import { useAppStore } from '@/stores/useAppStore';
 import { ModeOrchestrator } from '@/engine/navigation/ModeOrchestrator';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { useTranslation } from '@/i18n';
 import { MobileGameControls } from '@/ui/SpaceGames/MobileGameControls';
+import { DesktopActionBar } from '@/ui/SpaceGames/DesktopActionBar';
+import {
+  getWorkshopUpgradeCost,
+  WORKSHOP_UPGRADE_SPECS,
+} from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
 import {
   astroSurvivorChannel,
+  SURVIVOR_EVOLUTIONS,
   SURVIVOR_SKILLS,
   type AstroSurvivorHudSnapshot,
   type SurvivorArenaId,
@@ -21,8 +27,16 @@ const ARENAS: Array<{ id: SurvivorArenaId; vi: string; en: string }> = [
 export const AstroSurvivorHUD: React.FC = () => {
   const { language } = useTranslation();
   const isVi = language === 'vi';
-  const bestScore = useAppStore((s) => s.gameProgress.survivorBestScore);
+  const progress = useAppStore((s) => s.gameProgress) as unknown as {
+    survivorBestScore: number;
+    survivorCredits?: number;
+    survivorUpgrades?: Record<string, number>;
+  };
+  const bestScore = progress.survivorBestScore;
+  const survivorCredits = progress.survivorCredits ?? 0;
+  const survivorUpgrades = progress.survivorUpgrades ?? { hull: 1, plasma: 1, magnet: 1 };
   const [snap, setSnap] = useState<AstroSurvivorHudSnapshot>(() => astroSurvivorChannel.getSnapshot());
+  const [workshopOpen, setWorkshopOpen] = useState(false);
 
   useEffect(() => {
     const unsub = astroSurvivorChannel.subscribeSnapshot(setSnap);
@@ -119,6 +133,15 @@ export const AstroSurvivorHUD: React.FC = () => {
                 <span className="text-[9px] text-slate-400 block">{isVi ? 'KỶ LỤC' : 'BEST'}</span>
                 <span className="text-sm font-bold text-cyan-300">{Math.max(bestScore, snap.score)}</span>
               </div>
+              <button
+                type="button"
+                data-testid="survivor-workshop-btn"
+                onClick={() => setWorkshopOpen((v) => !v)}
+                className="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Wrench className="w-3 h-3" />
+                <span>{survivorCredits}</span>
+              </button>
             </div>
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
               {ARENAS.map((a) => (
@@ -143,13 +166,33 @@ export const AstroSurvivorHUD: React.FC = () => {
           </div>
         </div>
 
+        {/* Dual-Skill Evolved Weapons Badges */}
+        {snap.evolvedWeapons && snap.evolvedWeapons.length > 0 && (
+          <div className="self-center flex flex-wrap items-center gap-1.5" data-testid="survivor-evolutions-bar">
+            {snap.evolvedWeapons.map((evoId) => {
+              const meta = SURVIVOR_EVOLUTIONS.find((e) => e.id === evoId);
+              if (!meta) return null;
+              return (
+                <span
+                  key={evoId}
+                  className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-mono font-bold"
+                >
+                  ★ {isVi ? meta.nameVi : meta.nameEn}
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         {/* In-Flow Boss Health Bar */}
         {snap.bossHpRatio !== null && (
-          <div className="self-center w-[min(360px,88vw)] glass-panel-glow border border-rose-500/50 rounded-xl px-3 py-1.5">
+          <div className={`self-center w-[min(360px,88vw)] glass-panel-glow border rounded-xl px-3 py-1.5 ${snap.isMegaBossActive ? 'border-amber-400/75' : 'border-rose-500/50'}`}>
             <div className="flex items-center justify-between text-[10px] font-mono text-rose-300 font-bold mb-1">
               <span className="flex items-center gap-1">
                 <Flame className="w-3.5 h-3.5 text-rose-400" />
-                {isVi ? 'BOSS HÀNH TINH XUẤT HIỆN' : 'PLANETARY BOSS ACTIVE'}
+                {snap.isMegaBossActive
+                  ? isVi ? 'SIÊU TRÙM LEVIATHAN ĐỢT 10' : 'LEVIATHAN MEGA-BOSS'
+                  : isVi ? 'BOSS HÀNH TINH XUẤT HIỆN' : 'PLANETARY BOSS ACTIVE'}
               </span>
               <span>{Math.round(snap.bossHpRatio * 100)}%</span>
             </div>
@@ -163,13 +206,96 @@ export const AstroSurvivorHUD: React.FC = () => {
         )}
       </div>
 
-      {/* Desktop Controls Hint */}
-      <div className="hidden lg:flex fixed bottom-4 left-1/2 -translate-x-1/2 glass-panel px-4 py-1.5 rounded-full text-[11px] font-mono text-slate-300 gap-4 border border-white/10">
-        <span><kbd className="text-white font-bold">WASD</kbd> {isVi ? 'Di chuyển' : 'Move'}</span>
-        <span><kbd className="text-amber-300 font-bold">Space/Shift</kbd> Jetpack Dash</span>
-        <span><kbd className="text-cyan-300 font-bold">Click / J</kbd> {isVi ? 'Bắn nhanh' : 'Rapid Burst'}</span>
-        <span><kbd className="text-slate-200 font-bold">ESC</kbd> {isVi ? 'Thoát' : 'Exit'}</span>
-      </div>
+      {/* Laptop / Desktop Clickable & Holdable Combat Bar */}
+      <DesktopActionBar
+        disabled={snap.phase !== 'playing'}
+        moveHint={isVi ? 'WASD / ↑↓←→ Di chuyển' : 'WASD / Arrows Move'}
+        actions={[
+          {
+            id: 'burst',
+            label: isVi ? 'Bắn Nhanh' : 'Rapid Burst',
+            hotkey: 'Click / J',
+            color: 'cyan',
+            mode: 'hold',
+            onPressChange: (p) => {
+              astroSurvivorChannel.touchActions.burst = p;
+            },
+          },
+          {
+            id: 'dash',
+            label: 'Jetpack Dash',
+            hotkey: 'Space / Shift',
+            color: 'amber',
+            mode: 'hold',
+            readyRatio: snap.dashReadyRatio,
+            badge: `${Math.round(snap.dashReadyRatio * 100)}%`,
+            highlight: snap.dashReadyRatio >= 1,
+            onPressChange: (p) => {
+              astroSurvivorChannel.touchActions.dash = p;
+            },
+          },
+        ]}
+      />
+
+      {/* Persistent Workshop Drawer */}
+      {workshopOpen && (
+        <div
+          data-testid="survivor-workshop-modal"
+          onClick={() => setWorkshopOpen(false)}
+          className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 pointer-events-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel-glow rounded-3xl p-5 max-w-md w-full border border-sky-400/40 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-sky-300 flex items-center gap-2">
+                <Wrench className="w-4 h-4" />
+                {isVi ? 'Xưởng Nâng Cấp Astro Survivor' : 'Astro Survivor Workshop'}
+              </h3>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono text-amber-200 flex items-center gap-1">
+                  <Coins className="w-3.5 h-3.5" /> {survivorCredits} CR
+                </span>
+                <button type="button" onClick={() => setWorkshopOpen(false)} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {WORKSHOP_UPGRADE_SPECS.survivor.map((spec) => {
+                const lv = survivorUpgrades[spec.key] ?? 1;
+                const cost = getWorkshopUpgradeCost(lv);
+                return (
+                  <div key={spec.key} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/10">
+                    <div>
+                      <div className="text-xs font-bold text-white">{isVi ? spec.titleVi : spec.titleEn}</div>
+                      <div className="text-[10px] text-slate-300">{isVi ? spec.descVi : spec.descEn}</div>
+                      <div className="text-[10px] font-mono text-sky-300">LV.{lv} → LV.{lv + 1}</div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`survivor-upgrade-${spec.key}`}
+                      disabled={survivorCredits < cost}
+                      onClick={() => {
+                        const buy = (useAppStore.getState() as unknown as {
+                          purchaseWorkshopUpgrade?: (g: string, k: string) => boolean;
+                        }).purchaseWorkshopUpgrade;
+                        if (buy?.('survivor', spec.key)) {
+                          AudioManager.getInstance().playLevelUp();
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-bold font-mono cursor-pointer"
+                    >
+                      {cost} CR
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Level-Up 3-Card Upgrade Selector */}
       {snap.phase === 'level_up' && (
@@ -188,7 +314,7 @@ export const AstroSurvivorHUD: React.FC = () => {
               {snap.upgradeChoices.map((skillId) => {
                 const meta = skillMetaMap[skillId];
                 const curLv = snap.skills[skillId] ?? 0;
-                const isMaxed = curLv >= 5;
+                const isOverclock = curLv >= 5;
                 return (
                   <button
                     key={skillId}
@@ -203,8 +329,14 @@ export const AstroSurvivorHUD: React.FC = () => {
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <Shield className="w-4 h-4" style={{ color: meta.accent }} />
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-cyan-200">
-                          {isMaxed ? 'MAX · +15 HP' : `LV.${curLv} → ${curLv + 1}`}
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                            isOverclock ? 'bg-amber-500/20 text-amber-200' : 'bg-white/10 text-cyan-200'
+                          }`}
+                        >
+                          {isOverclock
+                            ? `∞ LV.${curLv} → ${curLv + 1}`
+                            : `LV.${curLv} → ${curLv + 1}`}
                         </span>
                       </div>
                       <h3 className="text-sm font-bold text-white">{isVi ? meta.nameVi : meta.nameEn}</h3>

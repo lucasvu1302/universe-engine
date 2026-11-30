@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import starVert from '@/shaders/stars/starfield.vert.glsl';
 import starFrag from '@/shaders/stars/starfield.frag.glsl';
 import { useAppStore } from '@/stores/useAppStore';
@@ -11,8 +12,6 @@ import { CameraManager } from '@/engine/camera/CameraManager';
 interface StarFieldProps {
   radius?: number;
 }
-
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 
 export const StarField: React.FC<StarFieldProps> = ({ radius = 12000 }) => {
   const materialRef = useRef<THREE.ShaderMaterial>(null);

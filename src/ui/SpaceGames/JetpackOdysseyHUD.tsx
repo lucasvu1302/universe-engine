@@ -1,24 +1,39 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Flame, RotateCcw, Sparkles, Timer, Trophy } from 'lucide-react';
-import { useAppStore, type OdysseyWorldId } from '@/stores/useAppStore';
+import { ArrowLeft, Coins, Flame, RotateCcw, Sparkles, Timer, Trophy, Wrench, X } from 'lucide-react';
+import { useAppStore } from '@/stores/useAppStore';
 import { ModeOrchestrator } from '@/engine/navigation/ModeOrchestrator';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { useTranslation } from '@/i18n';
 import { MobileGameControls } from '@/ui/SpaceGames/MobileGameControls';
+import { DesktopActionBar } from '@/ui/SpaceGames/DesktopActionBar';
+import {
+  getWorkshopUpgradeCost,
+  WORKSHOP_UPGRADE_SPECS,
+} from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
 import {
   jetpackOdysseyChannel,
   ODYSSEY_WORLDS,
+  type ExtendedOdysseyWorldId,
   type JetpackOdysseyHudSnapshot,
 } from '@/scenes/SpaceGames/engines/jetpackOdysseyEngine';
 
-const WORLD_IDS: OdysseyWorldId[] = ['enceladus', 'mars', 'venus'];
+const WORLD_IDS: ExtendedOdysseyWorldId[] = ['enceladus', 'mars', 'venus', 'moon', 'titan', 'io'];
 
 export const JetpackOdysseyHUD: React.FC = () => {
   const { language } = useTranslation();
   const isVi = language === 'vi';
   const [snap, setSnap] = useState<JetpackOdysseyHudSnapshot>(() => jetpackOdysseyChannel.getSnapshot());
-  const bestTime = useAppStore((s) => s.gameProgress.odysseyBestTime[snap.world]);
-  const bestRank = useAppStore((s) => s.gameProgress.odysseyBestRank[snap.world]);
+  const [workshopOpen, setWorkshopOpen] = useState(false);
+  const progress = useAppStore((s) => s.gameProgress) as unknown as {
+    odysseyBestTime: Record<string, number | null>;
+    odysseyBestRank: Record<string, string | null>;
+    odysseyCredits?: number;
+    odysseyUpgrades?: Record<string, number>;
+  };
+  const bestTime = progress.odysseyBestTime?.[snap.world] ?? null;
+  const bestRank = progress.odysseyBestRank?.[snap.world] ?? null;
+  const odysseyCredits = progress.odysseyCredits ?? 0;
+  const odysseyUpgrades = progress.odysseyUpgrades ?? { thruster: 1, tank: 1, stabilizer: 1 };
 
   useEffect(() => {
     const unsub = jetpackOdysseyChannel.subscribeSnapshot(setSnap);
@@ -76,21 +91,32 @@ export const JetpackOdysseyHUD: React.FC = () => {
           </div>
         </div>
 
-        {/* Right: Speedrun Timer + Gravity World Selector */}
-        <div className="pointer-events-auto glass-panel rounded-2xl px-3 py-2 flex flex-col gap-1.5 border border-white/15">
-          <div className="flex items-center gap-3 font-mono">
-            <div className="flex items-center gap-1.5">
+        {/* Right: Speedrun Timer + Gravity World Selector + Workshop */}
+        <div className="pointer-events-auto glass-panel rounded-2xl px-3 py-2 flex flex-col gap-1.5 border border-white/15 max-w-[54vw] sm:max-w-md">
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+            <div className="flex items-center gap-2">
               <Timer className="w-4 h-4 text-sky-400" />
               <span className="text-base font-bold text-white">{snap.elapsedSec.toFixed(1)}s</span>
-            </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
-              {snap.gravityG.toFixed(2)}g
-            </span>
-            {bestTime !== null && (
-              <span className="text-[10px] text-emerald-300">
-                {isVi ? 'Kỷ lục:' : 'Best:'} {bestTime.toFixed(1)}s ({bestRank})
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                {snap.gravityG.toFixed(2)}g · S{snap.sector}
               </span>
-            )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {bestTime !== null && (
+                <span className="text-[10px] text-emerald-300">
+                  {isVi ? 'Kỷ lục:' : 'Best:'} {bestTime.toFixed(1)}s ({bestRank})
+                </span>
+              )}
+              <button
+                type="button"
+                data-testid="odyssey-workshop-btn"
+                onClick={() => setWorkshopOpen((v) => !v)}
+                className="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Wrench className="w-3 h-3" />
+                <span>{odysseyCredits} CR</span>
+              </button>
+            </div>
           </div>
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {WORLD_IDS.map((wid) => (
@@ -113,12 +139,96 @@ export const JetpackOdysseyHUD: React.FC = () => {
         </div>
       </div>
 
-      {/* Desktop Controls Hint */}
-      <div className="hidden lg:flex fixed bottom-4 left-1/2 -translate-x-1/2 glass-panel px-4 py-1.5 rounded-full text-[11px] font-mono text-slate-300 gap-4 border border-white/10">
-        <span><kbd className="text-white font-bold">WASD</kbd> {isVi ? 'Di chuyển' : 'Move'}</span>
-        <span><kbd className="text-amber-300 font-bold">Space</kbd> {isVi ? 'Nhảy / Giữ bay Jetpack' : 'Jump / Hold Jetpack'}</span>
-        <span><kbd className="text-slate-200 font-bold">ESC</kbd> {isVi ? 'Thoát' : 'Exit'}</span>
-      </div>
+      {/* Laptop / Desktop Clickable & Holdable Parkour Bar */}
+      <DesktopActionBar
+        disabled={snap.phase !== 'playing'}
+        moveHint={isVi ? 'WASD / ↑↓←→ Di chuyển' : 'WASD / Arrows Move'}
+        actions={[
+          {
+            id: 'jump',
+            label: isVi ? 'Nhảy' : 'Jump',
+            hotkey: 'Space',
+            color: 'amber',
+            mode: 'hold',
+            onPressChange: (p) => {
+              jetpackOdysseyChannel.touchActions.jump = p;
+            },
+          },
+          {
+            id: 'jetpack',
+            label: 'Jetpack',
+            hotkey: 'Shift / J',
+            color: 'cyan',
+            mode: 'hold',
+            readyRatio: snap.fuel / 100,
+            badge: `${snap.fuel}%`,
+            highlight: snap.fuel > 20,
+            onPressChange: (p) => {
+              jetpackOdysseyChannel.touchActions.jetpack = p;
+            },
+          },
+        ]}
+      />
+
+      {/* Persistent Workshop Drawer */}
+      {workshopOpen && (
+        <div
+          data-testid="odyssey-workshop-modal"
+          onClick={() => setWorkshopOpen(false)}
+          className="fixed inset-0 z-[60] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 pointer-events-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel-glow rounded-3xl p-5 max-w-md w-full border border-amber-400/40 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                <Wrench className="w-4 h-4" />
+                {isVi ? 'Xưởng Nâng Cấp Jetpack' : 'Jetpack Odyssey Workshop'}
+              </h3>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono text-amber-200 flex items-center gap-1">
+                  <Coins className="w-3.5 h-3.5" /> {odysseyCredits} CR
+                </span>
+                <button type="button" onClick={() => setWorkshopOpen(false)} className="p-1 text-slate-400 hover:text-white cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {WORKSHOP_UPGRADE_SPECS.odyssey.map((spec) => {
+                const lv = odysseyUpgrades[spec.key] ?? 1;
+                const cost = getWorkshopUpgradeCost(lv);
+                return (
+                  <div key={spec.key} className="flex items-center justify-between p-2.5 rounded-xl bg-white/5 border border-white/10">
+                    <div>
+                      <div className="text-xs font-bold text-white">{isVi ? spec.titleVi : spec.titleEn}</div>
+                      <div className="text-[10px] text-slate-300">{isVi ? spec.descVi : spec.descEn}</div>
+                      <div className="text-[10px] font-mono text-amber-300">LV.{lv} → LV.{lv + 1}</div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`odyssey-upgrade-${spec.key}`}
+                      disabled={odysseyCredits < cost}
+                      onClick={() => {
+                        const buy = (useAppStore.getState() as unknown as {
+                          purchaseWorkshopUpgrade?: (g: string, k: string) => boolean;
+                        }).purchaseWorkshopUpgrade;
+                        if (buy?.('odyssey', spec.key)) {
+                          AudioManager.getInstance().playLevelUp();
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-bold font-mono cursor-pointer"
+                    >
+                      {cost} CR
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Victory Rank Modal */}
       {snap.phase === 'victory' && (
@@ -144,6 +254,16 @@ export const JetpackOdysseyHUD: React.FC = () => {
                 <div className="text-lg font-bold text-amber-300">{snap.falls}</div>
               </div>
             </div>
+            <button
+              type="button"
+              data-testid="odyssey-next-sector-btn"
+              onClick={() => jetpackOdysseyChannel.dispatchCommand({ type: 'next_sector' })}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950 font-black text-sm cursor-pointer shadow-lg"
+            >
+              {isVi
+                ? `Tiếp Tục Khu Vực #${snap.sector + 1} (Vô Hạn)`
+                : `Continue to Sector #${snap.sector + 1} (Endless)`}
+            </button>
             <div className="flex gap-2">
               <button
                 type="button"

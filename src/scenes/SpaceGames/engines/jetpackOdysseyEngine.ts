@@ -1,12 +1,17 @@
 import type { GameRank, OdysseyWorldId } from '@/stores/useAppStore';
 import { createGameChannel } from '@/scenes/SpaceGames/shared/gameRuntimeBus';
+import type { CosmicTalentBonuses } from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
+
+export type ExtendedOdysseyWorldId = OdysseyWorldId | 'moon' | 'titan' | 'io';
 
 export interface OdysseyWorldConfig {
-  id: OdysseyWorldId;
+  id: ExtendedOdysseyWorldId;
   gravityG: number;
   gravityAccel: number;
   jumpVel: number;
   jetpackThrust: number;
+  aeroGlide?: boolean;
+  extraGeysers?: boolean;
   nameVi: string;
   nameEn: string;
   skyColor: string;
@@ -14,7 +19,7 @@ export interface OdysseyWorldConfig {
   accentColor: string;
 }
 
-export const ODYSSEY_WORLDS: Record<OdysseyWorldId, OdysseyWorldConfig> = {
+export const ODYSSEY_WORLDS: Record<ExtendedOdysseyWorldId, OdysseyWorldConfig> = {
   enceladus: {
     id: 'enceladus',
     gravityG: 0.11,
@@ -50,6 +55,44 @@ export const ODYSSEY_WORLDS: Record<OdysseyWorldId, OdysseyWorldConfig> = {
     skyColor: '#221506',
     groundColor: '#b45309',
     accentColor: '#fbbf24',
+  },
+  moon: {
+    id: 'moon',
+    gravityG: 0.16,
+    gravityAccel: 8.4,
+    jumpVel: 10.1,
+    jetpackThrust: 15.2,
+    nameVi: 'Mặt Trăng (0.16g)',
+    nameEn: 'Moon (0.16g)',
+    skyColor: '#04070f',
+    groundColor: '#94a3b8',
+    accentColor: '#e2e8f0',
+  },
+  titan: {
+    id: 'titan',
+    gravityG: 0.14,
+    gravityAccel: 7.9,
+    jumpVel: 9.9,
+    jetpackThrust: 14.5,
+    aeroGlide: true,
+    nameVi: 'Titan (Lướt Khí Quyển)',
+    nameEn: 'Titan (Aero-Glide)',
+    skyColor: '#1f1404',
+    groundColor: '#d97706',
+    accentColor: '#fcd34d',
+  },
+  io: {
+    id: 'io',
+    gravityG: 0.18,
+    gravityAccel: 9.0,
+    jumpVel: 10.3,
+    jetpackThrust: 16.5,
+    extraGeysers: true,
+    nameVi: 'Io (Mạch Phun Lưu Huỳnh)',
+    nameEn: 'Io (Sulfur Geysers)',
+    skyColor: '#190a04',
+    groundColor: '#ca8a04',
+    accentColor: '#fb7185',
   },
 };
 
@@ -95,7 +138,8 @@ export interface OdysseyStepEvents {
 }
 
 export interface JetpackOdysseyState {
-  world: OdysseyWorldId;
+  world: ExtendedOdysseyWorldId;
+  sector: number;
   phase: 'playing' | 'victory';
   player: { x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; speedNorm: number };
   checkpoint: { x: number; y: number; z: number };
@@ -116,7 +160,8 @@ export interface JetpackOdysseyState {
 }
 
 export interface JetpackOdysseyHudSnapshot {
-  world: OdysseyWorldId;
+  world: ExtendedOdysseyWorldId;
+  sector: number;
   gravityG: number;
   phase: 'playing' | 'victory';
   fuel: number;
@@ -129,7 +174,8 @@ export interface JetpackOdysseyHudSnapshot {
 }
 
 export type JetpackOdysseyCommand =
-  | { type: 'switch_world'; world: OdysseyWorldId }
+  | { type: 'switch_world'; world: ExtendedOdysseyWorldId }
+  | { type: 'next_sector' }
   | { type: 'restart' };
 
 export function gradeOdysseyRank(timeSec: number): GameRank {
@@ -139,16 +185,25 @@ export function gradeOdysseyRank(timeSec: number): GameRank {
   return 'C';
 }
 
-export function createJetpackOdysseyState(world: OdysseyWorldId = 'mars'): JetpackOdysseyState {
-  const heightScale = world === 'enceladus' ? 1.25 : world === 'venus' ? 0.85 : 1.0;
+export function createJetpackOdysseyState(
+  world: ExtendedOdysseyWorldId = 'mars',
+  _bonuses?: CosmicTalentBonuses
+): JetpackOdysseyState {
+  const heightScale =
+    world === 'enceladus' || world === 'moon' || world === 'titan'
+      ? 1.2
+      : world === 'venus'
+      ? 0.85
+      : 1.0;
+  const ioExtra = world === 'io';
 
   const platforms: OdysseyPlatform[] = [
     { id: 0, baseX: 0, x: 0, y: 0, z: 0, w: 6.5, d: 6.5, moveAmpX: 0, moveSpeed: 0, hasGeyser: false, isCheckpoint: true },
-    { id: 1, baseX: 0, x: 0, y: 1.1 * heightScale, z: -8.5, w: 5.0, d: 5.0, moveAmpX: 0, moveSpeed: 0, hasGeyser: false, isCheckpoint: false },
+    { id: 1, baseX: 0, x: 0, y: 1.1 * heightScale, z: -8.5, w: 5.0, d: 5.0, moveAmpX: 0, moveSpeed: 0, hasGeyser: ioExtra, isCheckpoint: false },
     { id: 2, baseX: 3.6, x: 3.6, y: 2.3 * heightScale, z: -16.5, w: 4.8, d: 4.8, moveAmpX: 2.2, moveSpeed: 1.1, hasGeyser: false, isCheckpoint: false },
     { id: 3, baseX: -2.0, x: -2.0, y: 3.1 * heightScale, z: -24.5, w: 5.2, d: 5.2, moveAmpX: 0, moveSpeed: 0, hasGeyser: true, isCheckpoint: true },
     { id: 4, baseX: -2.0, x: -2.0, y: 6.4 * heightScale, z: -33.5, w: 5.0, d: 5.0, moveAmpX: 0, moveSpeed: 0, hasGeyser: false, isCheckpoint: false },
-    { id: 5, baseX: 3.2, x: 3.2, y: 7.2 * heightScale, z: -42.5, w: 4.6, d: 4.6, moveAmpX: 2.6, moveSpeed: 1.35, hasGeyser: false, isCheckpoint: false },
+    { id: 5, baseX: 3.2, x: 3.2, y: 7.2 * heightScale, z: -42.5, w: 4.6, d: 4.6, moveAmpX: 2.6, moveSpeed: 1.35, hasGeyser: ioExtra, isCheckpoint: false },
     { id: 6, baseX: 0, x: 0, y: 8.2 * heightScale, z: -51.5, w: 5.5, d: 5.5, moveAmpX: 0, moveSpeed: 0, hasGeyser: true, isCheckpoint: true },
     { id: 7, baseX: 0, x: 0, y: 11.4 * heightScale, z: -61.0, w: 7.2, d: 7.2, moveAmpX: 0, moveSpeed: 0, hasGeyser: false, isCheckpoint: false },
   ];
@@ -170,6 +225,7 @@ export function createJetpackOdysseyState(world: OdysseyWorldId = 'mars'): Jetpa
 
   return {
     world,
+    sector: 1,
     phase: 'playing',
     player: { x: 0, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, speedNorm: 0 },
     checkpoint: { x: 0, y: 1.2, z: 0 },
@@ -193,7 +249,8 @@ export function createJetpackOdysseyState(world: OdysseyWorldId = 'mars'): Jetpa
 export function stepJetpackOdyssey(
   state: JetpackOdysseyState,
   rawDt: number,
-  input: { moveX: number; moveZ: number; jump: boolean; jetpack: boolean }
+  input: { moveX: number; moveZ: number; jump: boolean; jetpack: boolean },
+  bonuses?: CosmicTalentBonuses
 ): OdysseyStepEvents {
   const events: OdysseyStepEvents = {
     jumped: false,
@@ -205,6 +262,9 @@ export function stepJetpackOdyssey(
   };
 
   if (state.phase !== 'playing') return events;
+  const hullMult = bonuses?.hullMult ?? 1;
+  const econMult = bonuses?.econMult ?? 1;
+  const chronoMult = bonuses?.chronoMult ?? 1;
   const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
   const cfg = ODYSSEY_WORLDS[state.world];
   state.elapsedSec += dt;
@@ -234,7 +294,7 @@ export function stepJetpackOdyssey(
     mx /= mag;
     mz /= mag;
   }
-  const horizSpeed = 9.4;
+  const horizSpeed = 9.4 * chronoMult;
   state.player.vx = mx * horizSpeed;
   state.player.vz = mz * horizSpeed;
   state.player.speedNorm = Math.min(1, mag);
@@ -256,13 +316,16 @@ export function stepJetpackOdyssey(
     state.player.vy = Math.min(state.player.vy, 11.5);
     state.fuel = Math.max(0, state.fuel - 36 * dt);
   } else if (state.grounded) {
-    state.fuel = Math.min(100, state.fuel + 45 * dt);
+    state.fuel = Math.min(100, state.fuel + 45 * hullMult * dt);
   } else {
-    state.fuel = Math.min(100, state.fuel + 8 * dt);
+    state.fuel = Math.min(100, state.fuel + 8 * hullMult * dt);
   }
 
-  // Gravity integration
+  // Gravity integration (Titan dense nitrogen atmosphere caps descent velocity for aero-glide!)
   state.player.vy -= cfg.gravityAccel * dt;
+  if (cfg.aeroGlide && state.player.vy < -5.2) {
+    state.player.vy = -5.2;
+  }
 
   const prevY = state.player.y;
   state.player.x += state.player.vx * dt;
@@ -336,10 +399,10 @@ export function stepJetpackOdyssey(
     }
   }
 
-  // Fall below abyss -> instant checkpoint respawn + 1.0s speedrun penalty
+  // Fall below abyss -> instant checkpoint respawn + 1.0s speedrun penalty (reduced by Quantum Economy)
   if (state.player.y < -8) {
     state.falls += 1;
-    state.elapsedSec += 1.0;
+    state.elapsedSec += 1.0 / econMult;
     state.player.x = state.checkpoint.x;
     state.player.y = state.checkpoint.y;
     state.player.z = state.checkpoint.z;
@@ -369,9 +432,26 @@ export function stepJetpackOdyssey(
   return events;
 }
 
+/**
+ * Advances Jetpack Odyssey into the next endless sector with slightly faster orbital platforms & laser gates.
+ */
+export function advanceJetpackSector(state: JetpackOdysseyState): void {
+  const nextSector = state.sector + 1;
+  const fresh = createJetpackOdysseyState(state.world);
+  const speedScale = Math.min(2.4, 1 + (nextSector - 1) * 0.14);
+  for (const p of fresh.platforms) {
+    if (p.moveSpeed > 0) p.moveSpeed *= speedScale;
+  }
+  for (const g of fresh.laserGates) {
+    g.speed *= speedScale;
+  }
+  Object.assign(state, fresh, { sector: nextSector });
+}
+
 export function snapshotJetpackOdyssey(state: JetpackOdysseyState): JetpackOdysseyHudSnapshot {
   return {
     world: state.world,
+    sector: state.sector,
     gravityG: ODYSSEY_WORLDS[state.world].gravityG,
     phase: state.phase,
     fuel: Math.round(state.fuel),

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { LaunchTrajectoryState } from "./LaunchController";
-import { LAUNCH_PHASE_LABELS } from "../data/launchProfileData";
+import { LAUNCH_PHASE_LABELS } from '@/data/launchProfileData';
+import { LAUNCH_VEHICLE_SPECS } from "./LaunchVehiclesAndDocking";
 
 export class CockpitDisplays {
   private static instance: CockpitDisplays;
@@ -486,9 +487,10 @@ export class CockpitDisplays {
     ctx.lineWidth = 3;
     ctx.stroke();
 
+    const spec = LAUNCH_VEHICLE_SPECS[t.vehicleId];
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 11px monospace";
-    ctx.fillText(isVi ? "TÀU DRAGON" : "DRAGON / SPACECRAFT", shipX + 12, shipY + 4);
+    ctx.fillText(isVi ? spec.nameVi.toUpperCase() : spec.name.toUpperCase(), shipX + 12, shipY + 4);
 
     // Orbital Parameters Table
     ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
@@ -500,8 +502,8 @@ export class CockpitDisplays {
     ctx.font = "bold 13px monospace";
     ctx.fillText(
       isVi
-        ? "QUỸ ĐẠO ĐÍCH: 210 x 210 km LEO (ĐỒNG PHẲNG ISS)"
-        : "TARGET ORBIT: 210 x 210 km LEO (ISS CO-PLANAR)",
+        ? `QUỸ ĐẠO ĐÍCH: 210 x 210 km LEO (${spec.name})`
+        : `TARGET ORBIT: 210 x 210 km LEO (${spec.name})`,
       35,
       342
     );
@@ -519,8 +521,8 @@ export class CockpitDisplays {
     );
     ctx.fillText(
       isVi
-        ? "ĐỘ NGHIÊNG QUỸ ĐẠO: 51.6° (ĐỒNG PHẲNG ISS)"
-        : "INCLINATION:  51.6° (ISS CO-PLANAR · CAPE CANAVERAL)",
+        ? `ÁP SUẤT ĐỘNG (Q): ${t.dynamicPressureKpa.toFixed(1)} kPa | NHIỆT TPS: ${Math.round(t.aerothermalHeatC)}°C`
+        : `MAX-Q (Q): ${t.dynamicPressureKpa.toFixed(1)} kPa | TPS HEAT: ${Math.round(t.aerothermalHeatC)}°C`,
       35,
       402
     );
@@ -532,14 +534,17 @@ export class CockpitDisplays {
       430
     );
 
-    const qStatus =
-      t.timeSeconds >= 45 && t.timeSeconds <= 75
-        ? isVi ? "MAX-Q (ĐỈNH ÁP SUẤT ĐỘNG)" : "MAX-Q (PEAK DYNAMIC PRESSURE)"
-        : isVi ? "TẢI KHÍ ĐỘNG BÌNH THƯỜNG" : "NOMINAL AERODYNAMIC LOADS";
-    ctx.fillStyle = t.timeSeconds >= 45 && t.timeSeconds <= 75 ? "#f43f5e" : "#10b981";
+    ctx.fillStyle =
+      t.aerocaptureStatus === "CRITICAL"
+        ? "#f43f5e"
+        : t.aerocaptureStatus === "ELEVATED"
+        ? "#f59e0b"
+        : "#10b981";
     ctx.font = "bold 12px monospace";
     ctx.fillText(
-      isVi ? `ÁP SUẤT ĐỘNG (Q): ${qStatus}` : `DYNAMIC PRESSURE (Q): ${qStatus}`,
+      isVi
+        ? `KIỂM TRA NHIỆT KHÍ QUYỂN: ${t.aerocaptureStatus} (${t.boosterPhase})`
+        : `AEROCAPTURE HEAT CHECK: ${t.aerocaptureStatus} (${t.boosterPhase})`,
       35,
       460
     );

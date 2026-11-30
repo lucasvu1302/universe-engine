@@ -1,14 +1,28 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import { AssetManager } from '@/engine/assets/AssetManager';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { CameraManager } from '@/engine/camera/CameraManager';
 import { useAppStore } from '@/stores/useAppStore';
 import { useI18nStore } from '@/i18n';
 import { CONSTELLATION_SPECS, NamedStarSpec, raDecToCartesian } from '@/data/starCatalog';
+import {
+  NEP_AXIS_J2000,
+  POLE_STAR_MILESTONES,
+  SkyCoordGridMode,
+  buildPrecessionPoleTrailPoints,
+  computePrecessionAngleRad,
+  eclipticToEquatorialJ2000,
+  galacticToEquatorialJ2000,
+} from '@/simulation/ephemeris/AxialPrecessionPhysics';
 
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+export interface CelestialOverlayProps {
+  skyCoordGridMode?: SkyCoordGridMode;
+  precessionYear?: number;
+  showPrecessionTrail?: boolean;
+}
 
 const CONSTELLATION_PAIRS: ReadonlyArray<readonly [[number, number], [number, number]]> =
   CONSTELLATION_SPECS.flatMap((c) => c.pairs);
@@ -35,6 +49,52 @@ function pairsToBuffer(
 
 export function buildConstellationPositions(radius = 6500): Float32Array {
   return pairsToBuffer(CONSTELLATION_PAIRS, radius);
+}
+
+/**
+ * Builds spherical coordinate grid line segments (meridians + parallels) in J2000 equatorial space
+ * for 'equatorial', 'ecliptic', or 'galactic' sky coordinate frames.
+ */
+export function buildCoordGridPositions(
+  mode: Exclude<SkyCoordGridMode, 'off'>,
+  radius = 6440
+): Float32Array {
+  const latCircles = [-60, -30, 0, 30, 60];
+  const lonMeridians = 12; // every 30 deg (2h RA)
+  const lonStepDeg = 5;
+  const latStepDeg = 5;
+  const segments: number[] = [];
+
+  const toEq = (lonDeg: number, latDeg: number): [number, number, number] => {
+    if (mode === 'equatorial') {
+      return raDecToCartesian(lonDeg / 15, latDeg, radius);
+    }
+    if (mode === 'ecliptic') {
+      const eq = eclipticToEquatorialJ2000(lonDeg, latDeg);
+      return raDecToCartesian(eq.raHours, eq.decDeg, radius);
+    }
+    const eq = galacticToEquatorialJ2000(lonDeg, latDeg);
+    return raDecToCartesian(eq.raHours, eq.decDeg, radius);
+  };
+
+  for (const lat of latCircles) {
+    for (let lon = 0; lon < 360; lon += lonStepDeg) {
+      const p1 = toEq(lon, lat);
+      const p2 = toEq(lon + lonStepDeg, lat);
+      segments.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    }
+  }
+
+  for (let m = 0; m < lonMeridians; m++) {
+    const lon = m * 30;
+    for (let lat = -80; lat < 80; lat += latStepDeg) {
+      const p1 = toEq(lon, lat);
+      const p2 = toEq(lon, lat + latStepDeg);
+      segments.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+    }
+  }
+
+  return new Float32Array(segments);
 }
 
 /**
@@ -225,6 +285,44 @@ function createStarCalloutTexture(text: string, accent: string): THREE.Texture {
   return tex;
 }
 
+function createPoleReticleTexture(): THREE.Texture {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const half = size / 2;
+    ctx.clearRect(0, 0, size, size);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(half, half, 26, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(254, 240, 138, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(half - 44, half);
+    ctx.lineTo(half - 16, half);
+    ctx.moveTo(half + 16, half);
+    ctx.lineTo(half + 44, half);
+    ctx.moveTo(half, half - 44);
+    ctx.lineTo(half, half - 16);
+    ctx.moveTo(half, half + 16);
+    ctx.lineTo(half, half + 44);
+    ctx.stroke();
+
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(half, half, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 const RIBBON_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -273,7 +371,11 @@ const HABITABLE_FRAG = /* glsl */ `
   }
 `;
 
-export const CelestialOverlay: React.FC = () => {
+export const CelestialOverlay: React.FC<CelestialOverlayProps> = ({
+  skyCoordGridMode = 'off',
+  precessionYear = 2000,
+  showPrecessionTrail = false,
+}) => {
   const showStarMap = useAppStore((state) => state.showStarMap);
   const targetId = useAppStore((state) => state.targetId);
   const hoveredId = useAppStore((state) => state.hoveredId);
@@ -282,6 +384,7 @@ export const CelestialOverlay: React.FC = () => {
   const language = useI18nStore((state) => state.language);
 
   const skyGroupRef = useRef<THREE.Group>(null);
+  const precessionFrameGroupRef = useRef<THREE.Group>(null);
   const lineMatRef = useRef<THREE.LineBasicMaterial>(null);
   const starMatRef = useRef<THREE.PointsMaterial>(null);
   const ringMeshRef = useRef<THREE.Mesh>(null);
@@ -289,10 +392,122 @@ export const CelestialOverlay: React.FC = () => {
   const hitMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
   const badgeSpriteRefs = useRef<Array<THREE.Sprite | null>>([]);
   const nebulaSpriteRefs = useRef<Array<THREE.Sprite | null>>([]);
+  const milestoneSpriteRefs = useRef<Array<THREE.Sprite | null>>([]);
+  const poleReticleSpriteRef = useRef<THREE.Sprite>(null);
 
   const softParticleMap = useMemo(() => AssetManager.getInstance().getSoftParticleMap(), []);
   const diffractionStarMap = useMemo(() => createDiffractionStarTexture(), []);
+  const poleReticleMap = useMemo(() => createPoleReticleTexture(), []);
   const habitableUniforms = useMemo(() => ({ uZoneOpacity: { value: 1.0 } }), []);
+
+  // Pre-allocated math objects for zero-alloc useFrame precession slerp & world-scale sync
+  const nepAxis = useMemo(
+    () => new THREE.Vector3(NEP_AXIS_J2000[0], NEP_AXIS_J2000[1], NEP_AXIS_J2000[2]).normalize(),
+    []
+  );
+  const targetPrecessionQuat = useMemo(() => new THREE.Quaternion(), []);
+  const scratchWorldScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
+  const scratchWorldPos = useMemo(() => new THREE.Vector3(), []);
+
+  // 3 Spherical Coordinate Grids (Equatorial, Ecliptic, Galactic)
+  const gridGeometries = useMemo(() => {
+    const eqGeo = new THREE.BufferGeometry();
+    eqGeo.setAttribute('position', new THREE.BufferAttribute(buildCoordGridPositions('equatorial', 6440), 3));
+    const eclGeo = new THREE.BufferGeometry();
+    eclGeo.setAttribute('position', new THREE.BufferAttribute(buildCoordGridPositions('ecliptic', 6440), 3));
+    const galGeo = new THREE.BufferGeometry();
+    galGeo.setAttribute('position', new THREE.BufferAttribute(buildCoordGridPositions('galactic', 6440), 3));
+    return { eqGeo, eclGeo, galGeo };
+  }, []);
+
+  const gridMaterials = useMemo(
+    () => ({
+      eqMat: new THREE.LineBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      eclMat: new THREE.LineBasicMaterial({
+        color: '#fbbf24',
+        transparent: true,
+        opacity: 0.26,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      galMat: new THREE.LineBasicMaterial({
+        color: '#c084fc',
+        transparent: true,
+        opacity: 0.26,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    }),
+    []
+  );
+
+  // 25,772-year North Celestial Pole Precession Trail + Milestone Markers
+  const precessionTrailGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute(
+      'position',
+      new THREE.BufferAttribute(buildPrecessionPoleTrailPoints(6430, 128), 3)
+    );
+    return geo;
+  }, []);
+
+  const precessionTrailMat = useMemo(
+    () =>
+      new THREE.LineBasicMaterial({
+        color: '#fde047',
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    []
+  );
+
+  const milestonePointsGeo = useMemo(() => {
+    const milestoneStars: NamedStarSpec[] = POLE_STAR_MILESTONES.map((m) => ({
+      ra: m.raHours,
+      dec: m.decDeg,
+      color: m.color,
+    }));
+    return buildColoredStarsGeometry(milestoneStars, 6425);
+  }, []);
+
+  const milestonePointsMat = useMemo(
+    () =>
+      new THREE.PointsMaterial({
+        map: diffractionStarMap,
+        vertexColors: true,
+        size: 300,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    [diffractionStarMap]
+  );
+
+  const milestoneEntries = useMemo(
+    () =>
+      POLE_STAR_MILESTONES.map((m) => ({
+        id: m.id,
+        pos: raDecToCartesian(m.raHours, Math.min(88.2, m.decDeg - 2.2), 6385),
+        tex: createStarCalloutTexture(language === 'vi' ? m.nameVi : m.nameEn, m.color),
+      })),
+    [language]
+  );
+
+  useEffect(() => {
+    return () => {
+      milestoneEntries.forEach((m) => m.tex.dispose());
+    };
+  }, [milestoneEntries]);
 
   const lineGeometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
@@ -394,30 +609,46 @@ export const CelestialOverlay: React.FC = () => {
     const sMat = starMatRef.current;
     const sprites = badgeSpriteRefs.current;
     const nebSprites = nebulaSpriteRefs.current;
+    const mSprites = milestoneSpriteRefs.current;
+    const poleReticle = poleReticleSpriteRef.current;
     return () => {
       diffractionStarMap.dispose();
+      poleReticleMap.dispose();
       lineGeometry.dispose();
       starGeometry.dispose();
       hitSphereGeo.dispose();
       hitSphereMat.dispose();
       highlightRibbonMat.dispose();
       highlightStarMat.dispose();
+      gridGeometries.eqGeo.dispose();
+      gridGeometries.eclGeo.dispose();
+      gridGeometries.galGeo.dispose();
+      gridMaterials.eqMat.dispose();
+      gridMaterials.eclMat.dispose();
+      gridMaterials.galMat.dispose();
+      precessionTrailGeo.dispose();
+      precessionTrailMat.dispose();
+      milestonePointsGeo.dispose();
+      milestonePointsMat.dispose();
       highlightGeos.forEach((entry) => {
         entry.ribbonGeo.dispose();
         entry.starGeo.dispose();
       });
-      sprites.forEach((sp) => sp?.material?.dispose());
-      nebSprites.forEach((sp) => sp?.material?.dispose());
-      lMat?.dispose();
-      sMat?.dispose();
-      ring?.geometry?.dispose();
-      (ring?.material as THREE.Material | undefined)?.dispose();
+      sprites.forEach((sp) => sp?.material?.dispose?.());
+      nebSprites.forEach((sp) => sp?.material?.dispose?.());
+      mSprites.forEach((sp) => sp?.material?.dispose?.());
+      poleReticle?.material?.dispose?.();
+      lMat?.dispose?.();
+      sMat?.dispose?.();
+      ring?.geometry?.dispose?.();
+      (ring?.material as THREE.Material | undefined)?.dispose?.();
       if (typeof document !== 'undefined') {
         document.body.style.cursor = '';
       }
     };
   }, [
     diffractionStarMap,
+    poleReticleMap,
     lineGeometry,
     starGeometry,
     hitSphereGeo,
@@ -425,6 +656,12 @@ export const CelestialOverlay: React.FC = () => {
     highlightRibbonMat,
     highlightStarMat,
     highlightGeos,
+    gridGeometries,
+    gridMaterials,
+    precessionTrailGeo,
+    precessionTrailMat,
+    milestonePointsGeo,
+    milestonePointsMat,
   ]);
 
   const activeConstellationId =
@@ -437,14 +674,30 @@ export const CelestialOverlay: React.FC = () => {
     ? badgeEntries.find((b) => b.spec.id === activeConstellationId) ?? null
     : null;
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     if (!showStarMap) return;
+    let worldScale = 1.0;
     if (skyGroupRef.current) {
-      skyGroupRef.current.position.copy(state.camera.position);
+      skyGroupRef.current.getWorldScale(scratchWorldScale);
+      worldScale = Math.max(0.001, scratchWorldScale.x);
+      if (worldScale < 0.99 && skyGroupRef.current.parent) {
+        scratchWorldPos.copy(state.camera.position);
+        skyGroupRef.current.parent.worldToLocal(scratchWorldPos);
+        skyGroupRef.current.position.copy(scratchWorldPos);
+      } else {
+        skyGroupRef.current.position.copy(state.camera.position);
+      }
+    }
+
+    if (precessionFrameGroupRef.current) {
+      const targetAngle = computePrecessionAngleRad(precessionYear);
+      targetPrecessionQuat.setFromAxisAngle(nepAxis, targetAngle);
+      const blend = delta > 0 ? Math.min(1, delta * 8) : 1;
+      precessionFrameGroupRef.current.quaternion.slerp(targetPrecessionQuat, blend);
     }
 
     const isViewingConstellation = Boolean(targetId && targetId.startsWith('constellation_'));
-    const targetDist = state.camera.position.distanceTo(CameraManager.getInstance().target);
+    const targetDist = state.camera.position.distanceTo(CameraManager.getInstance().target) / worldScale;
     const skyLineFade = isViewingConstellation
       ? 1.0
       : THREE.MathUtils.smoothstep(targetDist, 34.0, 88.0);
@@ -459,10 +712,14 @@ export const CelestialOverlay: React.FC = () => {
       lineMatRef.current.opacity = (isViewingConstellation ? 0.14 : 0.26) * skyLineFade * plannerDim;
     }
     if (starMatRef.current) {
+      // Scale world-unit PointsMaterial size by ancestor worldScale (prevents 2048px full-screen overdraw in 0.008x WebXR tabletop mode)
+      starMatRef.current.size = 210 * worldScale;
       // Dim background vertex stars when a specific constellation is focused or Hohmann Planner is open
       starMatRef.current.opacity =
         (isViewingConstellation ? 0.16 : 0.72) * (0.25 + 0.75 * skyLineFade) * (isMissionOpen ? 0.28 : 1.0);
     }
+    milestonePointsMat.size = 300 * worldScale;
+    highlightStarMat.size = 380 * worldScale;
 
     const canRaycastSky = skyLineFade > 0.15;
     if (!canRaycastSky && hoveredId && hoveredId.startsWith('constellation_')) {
@@ -526,6 +783,75 @@ export const CelestialOverlay: React.FC = () => {
             depthWrite={false}
           />
         </lineSegments>
+
+        {/* 1b. Astronomical Coordinate Grids (Equatorial precessing frame, Ecliptic, Galactic) */}
+        <group ref={precessionFrameGroupRef}>
+          <lineSegments
+            visible={skyCoordGridMode === 'equatorial'}
+            geometry={gridGeometries.eqGeo}
+            material={gridMaterials.eqMat}
+            raycast={NOOP_RAYCAST}
+          />
+          <sprite
+            ref={poleReticleSpriteRef}
+            visible={showPrecessionTrail}
+            position={[0, 6415, 0]}
+            scale={[420, 420, 1]}
+            raycast={NOOP_RAYCAST}
+          >
+            <spriteMaterial
+              map={poleReticleMap}
+              transparent
+              opacity={0.95}
+              blending={THREE.AdditiveBlending}
+              depthWrite={false}
+            />
+          </sprite>
+        </group>
+        <lineSegments
+          visible={skyCoordGridMode === 'ecliptic'}
+          geometry={gridGeometries.eclGeo}
+          material={gridMaterials.eclMat}
+          raycast={NOOP_RAYCAST}
+        />
+        <lineSegments
+          visible={skyCoordGridMode === 'galactic'}
+          geometry={gridGeometries.galGeo}
+          material={gridMaterials.galMat}
+          raycast={NOOP_RAYCAST}
+        />
+
+        {/* 1c. 25,772-Year Axial Precession Pole Trail & Pole Star Milestones */}
+        <group visible={showPrecessionTrail}>
+          <lineSegments
+            geometry={precessionTrailGeo}
+            material={precessionTrailMat}
+            raycast={NOOP_RAYCAST}
+          />
+          <points
+            geometry={milestonePointsGeo}
+            material={milestonePointsMat}
+            raycast={NOOP_RAYCAST}
+          />
+          {milestoneEntries.map((m, mIdx) => (
+            <sprite
+              key={m.id}
+              ref={(el) => {
+                milestoneSpriteRefs.current[mIdx] = el;
+              }}
+              position={m.pos}
+              scale={[780, 142, 1]}
+              raycast={NOOP_RAYCAST}
+            >
+              <spriteMaterial
+                map={m.tex}
+                transparent
+                opacity={0.9}
+                depthWrite={false}
+              />
+            </sprite>
+          ))}
+        </group>
 
         {/* Subtle Deep-Sky Emission & Reflection Nebulae (M42 Orion Nebula & M45 Pleiades Mist) */}
         {deepSkyNebulae.map((neb, nIdx) => (

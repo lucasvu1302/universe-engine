@@ -2,13 +2,49 @@
  * HarmonicesMundiSynth.ts
  * 100% Native Web Audio API Synthesizer based on Johannes Kepler's "Music of the Spheres"
  * Combined with Hans Zimmer style interstellar organ ambient chords.
+ * Supports selectable musical scales: 'pentatonic', 'lydian', 'kosmische'.
  * Zero external libraries, zero API keys, 100% offline-ready.
  */
+
+export type HarmonicesScaleId = 'pentatonic' | 'lydian' | 'kosmische';
+
+export interface HarmonicesScaleConfig {
+  id: HarmonicesScaleId;
+  labelEn: string;
+  labelVi: string;
+  subDroneHz: number;
+  planetFreqs: number[]; // mercury, venus, earth, mars, jupiter, saturn, uranus, neptune
+}
+
+export const HARMONICES_SCALES: Record<HarmonicesScaleId, HarmonicesScaleConfig> = {
+  pentatonic: {
+    id: 'pentatonic',
+    labelEn: 'Kepler Pentatonic',
+    labelVi: 'Ngũ Cung Kepler',
+    subDroneHz: 36.71, // D1
+    planetFreqs: [587.33, 440.0, 293.66, 349.23, 146.83, 220.0, 174.61, 130.81],
+  },
+  lydian: {
+    id: 'lydian',
+    labelEn: 'Solar Lydian',
+    labelVi: 'Âm Giai Lydian',
+    subDroneHz: 43.65, // F1
+    planetFreqs: [659.25, 493.88, 349.23, 392.0, 174.61, 246.94, 220.0, 164.81],
+  },
+  kosmische: {
+    id: 'kosmische',
+    labelEn: 'Kosmische Synth',
+    labelVi: 'Kosmische Không Gian',
+    subDroneHz: 32.7, // C1
+    planetFreqs: [523.25, 392.0, 261.63, 293.66, 130.81, 196.0, 146.83, 110.0],
+  },
+};
 
 export class HarmonicesMundiSynth {
   private static instance: HarmonicesMundiSynth;
   private ctx: AudioContext | null = null;
   private isPlaying = false;
+  private currentScale: HarmonicesScaleId = 'pentatonic';
 
   // Master nodes
   private masterGain: GainNode | null = null;
@@ -40,55 +76,62 @@ export class HarmonicesMundiSynth {
 
   private initAudioContext(): void {
     if (this.ctx) return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.ctx = new AudioCtx();
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.ctx = new AudioCtx();
 
-    // Master bus
-    this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.setValueAtTime(0.0, this.ctx.currentTime);
+      // Master bus
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.setValueAtTime(0.0, this.ctx.currentTime);
 
-    // Warm analog lowpass filter
-    this.filterNode = this.ctx.createBiquadFilter();
-    this.filterNode.type = 'lowpass';
-    this.filterNode.frequency.setValueAtTime(650, this.ctx.currentTime);
-    this.filterNode.Q.setValueAtTime(2.5, this.ctx.currentTime);
+      // Warm analog lowpass filter
+      this.filterNode = this.ctx.createBiquadFilter();
+      this.filterNode.type = 'lowpass';
+      this.filterNode.frequency.setValueAtTime(650, this.ctx.currentTime);
+      this.filterNode.Q.setValueAtTime(2.5, this.ctx.currentTime);
 
-    // Cosmic space delay/reverb feedback
-    this.delayNode = this.ctx.createDelay();
-    this.delayNode.delayTime.setValueAtTime(0.48, this.ctx.currentTime);
+      // Cosmic space delay/reverb feedback
+      this.delayNode = this.ctx.createDelay();
+      this.delayNode.delayTime.setValueAtTime(0.48, this.ctx.currentTime);
 
-    this.delayGain = this.ctx.createGain();
-    this.delayGain.gain.setValueAtTime(0.42, this.ctx.currentTime);
+      this.delayGain = this.ctx.createGain();
+      this.delayGain.gain.setValueAtTime(0.42, this.ctx.currentTime);
 
-    // Delay loop
-    this.delayNode.connect(this.delayGain);
-    this.delayGain.connect(this.delayNode);
-    this.delayNode.connect(this.masterGain);
+      // Delay loop
+      this.delayNode.connect(this.delayGain);
+      this.delayGain.connect(this.delayNode);
+      this.delayNode.connect(this.masterGain);
 
-    this.filterNode.connect(this.masterGain);
-    this.filterNode.connect(this.delayNode);
-    this.masterGain.connect(this.ctx.destination);
+      this.filterNode.connect(this.masterGain);
+      this.filterNode.connect(this.delayNode);
+      this.masterGain.connect(this.ctx.destination);
 
-    this.setupVoices();
+      this.setupVoices();
+    } catch {
+      this.ctx = null;
+    }
   }
 
   private setupVoices(): void {
     if (!this.ctx || !this.filterNode) return;
 
-    // Keplerian pitch frequencies (Fundamental: D-minor cosmic chord: D, F, A, C, E)
-    const planetFrequencies = [
-      { name: 'mercury', freq: 587.33, pan: -0.6, type: 'sine' as OscillatorType },   // D5
-      { name: 'venus',   freq: 440.00, pan: -0.3, type: 'triangle' as OscillatorType }, // A4
-      { name: 'earth',   freq: 293.66, pan: 0.0,  type: 'sine' as OscillatorType },     // D4 (Terra Root)
-      { name: 'mars',    freq: 349.23, pan: 0.2,  type: 'triangle' as OscillatorType }, // F4
-      { name: 'jupiter', freq: 146.83, pan: 0.5,  type: 'sawtooth' as OscillatorType }, // D3 (King Drone)
-      { name: 'saturn',  freq: 220.00, pan: 0.7,  type: 'triangle' as OscillatorType }, // A3
-      { name: 'uranus',  freq: 174.61, pan: -0.4, type: 'sine' as OscillatorType },     // F3
-      { name: 'neptune', freq: 130.81, pan: 0.4,  type: 'sine' as OscillatorType }      // C3
+    const scaleCfg = HARMONICES_SCALES[this.currentScale];
+    const planetVoiceDefs: Array<{ name: string; pan: number; type: OscillatorType }> = [
+      { name: 'mercury', pan: -0.6, type: 'sine' },
+      { name: 'venus', pan: -0.3, type: 'triangle' },
+      { name: 'earth', pan: 0.0, type: 'sine' },
+      { name: 'mars', pan: 0.2, type: 'triangle' },
+      { name: 'jupiter', pan: 0.5, type: 'sawtooth' },
+      { name: 'saturn', pan: 0.7, type: 'triangle' },
+      { name: 'uranus', pan: -0.4, type: 'sine' },
+      { name: 'neptune', pan: 0.4, type: 'sine' },
     ];
 
-    planetFrequencies.forEach((p) => {
+    planetVoiceDefs.forEach((p, idx) => {
       if (!this.ctx || !this.filterNode) return;
+      const freq = scaleCfg.planetFreqs[idx] ?? 293.66;
 
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -97,7 +140,7 @@ export class HarmonicesMundiSynth {
       const lfoGain = this.ctx.createGain();
 
       osc.type = p.type;
-      osc.frequency.setValueAtTime(p.freq, this.ctx.currentTime);
+      osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
 
       // Subtle slow detune chorus effect
       lfo.frequency.setValueAtTime(0.08 + Math.random() * 0.05, this.ctx.currentTime);
@@ -119,15 +162,15 @@ export class HarmonicesMundiSynth {
         osc,
         gain,
         panner,
-        baseFreq: p.freq,
-        detuneLfo: lfo
+        baseFreq: freq,
+        detuneLfo: lfo,
       });
     });
 
-    // Deep Sub-Bass Interstellar Organ Drone (D1 = 36.71 Hz)
+    // Deep Sub-Bass Interstellar Organ Drone
     this.subDrone = this.ctx.createOscillator();
     this.subDrone.type = 'sawtooth';
-    this.subDrone.frequency.setValueAtTime(36.71, this.ctx.currentTime);
+    this.subDrone.frequency.setValueAtTime(scaleCfg.subDroneHz, this.ctx.currentTime);
 
     this.subDroneGain = this.ctx.createGain();
     this.subDroneGain.gain.setValueAtTime(0.08, this.ctx.currentTime);
@@ -144,12 +187,33 @@ export class HarmonicesMundiSynth {
     }
   }
 
+  public setScale(scale: HarmonicesScaleId): void {
+    if (!HARMONICES_SCALES[scale]) return;
+    this.currentScale = scale;
+    if (!this.ctx) return;
+
+    const scaleCfg = HARMONICES_SCALES[scale];
+    const now = this.ctx.currentTime;
+    this.voices.forEach((voice, idx) => {
+      const nextFreq = scaleCfg.planetFreqs[idx] ?? voice.baseFreq;
+      voice.baseFreq = nextFreq;
+      voice.osc.frequency.setTargetAtTime(nextFreq, now, 0.35);
+    });
+    if (this.subDrone) {
+      this.subDrone.frequency.setTargetAtTime(scaleCfg.subDroneHz, now, 0.35);
+    }
+  }
+
+  public getScale(): HarmonicesScaleId {
+    return this.currentScale;
+  }
+
   public start(): void {
     this.initAudioContext();
     if (!this.ctx || !this.masterGain) return;
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      void this.ctx.resume();
     }
 
     // Smooth cinematic fade-in
@@ -173,10 +237,9 @@ export class HarmonicesMundiSynth {
     if (this.isPlaying) {
       this.stop();
       return false;
-    } else {
-      this.start();
-      return true;
     }
+    this.start();
+    return true;
   }
 
   /**

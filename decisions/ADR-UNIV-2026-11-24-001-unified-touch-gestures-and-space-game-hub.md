@@ -38,7 +38,7 @@ On mobile touchscreens, pairing single-pointer `pointermove` listeners with a pa
 
 ## Confirmation
 
-Enforced by `src/tests/mobileTouchAndUx.test.ts`, `src/tests/spaceGamesCore.test.ts`, `src/tests/spaceGamesModulesA.test.ts`, `src/tests/spaceGamesModulesB.test.ts`, `src/tests/performanceArchitecture.test.ts`, and Desktop/Mobile suites in `e2e/universe.spec.ts`.
+Enforced by `src/tests/ui/mobileTouchAndUx.test.ts`, `src/tests/scenes/spaceGamesCore.test.ts`, `src/tests/scenes/spaceGamesModulesA.test.ts`, `src/tests/scenes/spaceGamesModulesB.test.ts`, `src/tests/architecture/performanceArchitecture.test.ts`, and Desktop/Mobile suites in `e2e/universe.spec.ts`.
 
 ## Revisit when
 

@@ -1,5 +1,8 @@
 import type { MechUpgradeKey } from '@/stores/useAppStore';
 import { createGameChannel } from '@/scenes/SpaceGames/shared/gameRuntimeBus';
+import type { CosmicTalentBonuses } from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
+
+export type MechWeaponEvolutionId = 'plasma_storm' | 'nova_rail';
 
 export interface MechEnemy {
   id: number;
@@ -11,7 +14,9 @@ export interface MechEnemy {
   speed: number;
   radius: number;
   isBoss: boolean;
+  isMegaBoss?: boolean;
   fireTimer: number;
+  hitFlash?: number;
 }
 
 export interface MechProjectile {
@@ -53,10 +58,14 @@ export interface MechStepEvents {
   playerHit: boolean;
   victory: boolean;
   gameOver: boolean;
+  hitPoints: Array<{ x: number; z: number; heavy?: boolean }>;
+  killPoints: Array<{ x: number; z: number; isBoss: boolean }>;
+  telegraphImpacts: Array<{ x: number; z: number; radius: number }>;
 }
 
 export interface MechArenaState {
   phase: 'playing' | 'victory' | 'game_over';
+  endlessMode: boolean;
   wave: number;
   elapsedSec: number;
   player: { x: number; z: number; yaw: number; speedNorm: number };
@@ -72,6 +81,7 @@ export interface MechArenaState {
   overdriveActiveTimer: number;
   creditsEarned: number;
   kills: number;
+  weaponEvolution: MechWeaponEvolutionId | null;
   nextEntityId: number;
   enemies: MechEnemy[];
   projectiles: MechProjectile[];
@@ -81,6 +91,7 @@ export interface MechArenaState {
 
 export interface MechArenaHudSnapshot {
   phase: 'playing' | 'victory' | 'game_over';
+  endlessMode: boolean;
   wave: number;
   armor: number;
   maxArmor: number;
@@ -91,11 +102,16 @@ export interface MechArenaHudSnapshot {
   creditsEarned: number;
   kills: number;
   bossHpRatio: number | null;
+  isMegaBossActive: boolean;
+  weaponEvolution: MechWeaponEvolutionId | null;
+  evolutionReady: boolean;
 }
 
 export type MechArenaCommand =
   | { type: 'restart' }
+  | { type: 'continue_endless' }
   | { type: 'refresh_upgrades' }
+  | { type: 'evolve_weapon'; evolution: MechWeaponEvolutionId }
   | { type: 'set_paused'; paused: boolean };
 
 export const ARENA_RADIUS = 22;
@@ -142,32 +158,39 @@ function resolvePillarAndRimBounds(entity: { x: number; z: number }, radius: num
 }
 
 function spawnWaveEnemies(state: MechArenaState): void {
-  if (state.wave === 3) {
+  const isMegaBossWave = state.wave % 10 === 0;
+  const isBossWave = isMegaBossWave || state.wave % 3 === 0;
+  if (isBossWave) {
+    const bossTier = Math.max(1, Math.floor(state.wave / 3));
+    const bossHp = isMegaBossWave ? 1350 + state.wave * 110 : 460 + (bossTier - 1) * 320;
     state.enemies.push({
       id: state.nextEntityId++,
       x: 0,
       z: -14,
       yaw: 0,
-      hp: 460,
-      maxHp: 460,
-      speed: 2.6,
-      radius: 2.4,
+      hp: bossHp,
+      maxHp: bossHp,
+      speed: Math.min(4.8, 2.6 + (bossTier - 1) * 0.35),
+      radius: isMegaBossWave ? 3.1 : 2.4,
       isBoss: true,
+      isMegaBoss: isMegaBossWave,
       fireTimer: 2.2,
     });
-    // Plus 2 escort mechs
-    for (const sx of [-9, 9]) {
+    const escortCount = Math.min(4, 2 + Math.floor((bossTier - 1) / 2));
+    for (let idx = 0; idx < escortCount; idx++) {
+      const sx = idx % 2 === 0 ? -9 - Math.floor(idx / 2) * 3 : 9 + Math.floor(idx / 2) * 3;
+      const escortHp = 95 + (bossTier - 1) * 45;
       const escort = {
         id: state.nextEntityId++,
         x: sx,
         z: -11,
         yaw: 0,
-        hp: 95,
-        maxHp: 95,
-        speed: 3.6,
+        hp: escortHp,
+        maxHp: escortHp,
+        speed: Math.min(5.5, 3.6 + (bossTier - 1) * 0.25),
         radius: 1.4,
         isBoss: false,
-        fireTimer: 1.6,
+        fireTimer: 1.4 + idx * 0.25,
       };
       resolvePillarAndRimBounds(escort, escort.radius);
       state.enemies.push(escort);
@@ -187,7 +210,20 @@ function spawnWaveEnemies(state: MechArenaState): void {
     { x: 4.8, z: -14.5 },
     { x: 14.5, z: -10.5 },
   ];
-  const spots = state.wave === 1 ? wave1Spots : wave2Spots;
+  const endlessSpots = [
+    { x: -15.0, z: -10.0 },
+    { x: -6.5, z: -14.5 },
+    { x: 0, z: -15.5 },
+    { x: 6.5, z: -14.5 },
+    { x: 15.0, z: -10.0 },
+    { x: -14.0, z: 0 },
+  ];
+  const spots =
+    state.wave === 1
+      ? wave1Spots
+      : state.wave === 2
+      ? wave2Spots
+      : endlessSpots.slice(0, Math.min(6, 4 + Math.floor(state.wave / 3)));
   for (let i = 0; i < spots.length; i++) {
     const hp = 70 + state.wave * 35;
     const enemy = {
@@ -197,20 +233,25 @@ function spawnWaveEnemies(state: MechArenaState): void {
       yaw: 0,
       hp,
       maxHp: hp,
-      speed: 3.3 + state.wave * 0.35,
+      speed: Math.min(6.2, 3.3 + state.wave * 0.3),
       radius: 1.4,
       isBoss: false,
-      fireTimer: 1.2 + i * 0.4,
+      fireTimer: Math.max(0.85, 1.2 + i * 0.35 - state.wave * 0.05),
     };
     resolvePillarAndRimBounds(enemy, enemy.radius);
     state.enemies.push(enemy);
   }
 }
 
-export function createMechArenaState(upgrades: Record<MechUpgradeKey, number>): MechArenaState {
-  const maxArmor = 120 + (upgrades.armor - 1) * 35;
+export function createMechArenaState(
+  upgrades: Record<MechUpgradeKey, number>,
+  bonuses?: CosmicTalentBonuses
+): MechArenaState {
+  const hullMult = bonuses?.hullMult ?? 1;
+  const maxArmor = Math.round((120 + (upgrades.armor - 1) * 35) * hullMult);
   const st: MechArenaState = {
     phase: 'playing',
+    endlessMode: false,
     wave: 1,
     elapsedSec: 0,
     player: { x: 0, z: 8, yaw: Math.PI, speedNorm: 0 },
@@ -226,6 +267,7 @@ export function createMechArenaState(upgrades: Record<MechUpgradeKey, number>): 
     overdriveActiveTimer: 0,
     creditsEarned: 0,
     kills: 0,
+    weaponEvolution: null,
     nextEntityId: 1,
     enemies: [],
     projectiles: [],
@@ -234,6 +276,20 @@ export function createMechArenaState(upgrades: Record<MechUpgradeKey, number>): 
   };
   spawnWaveEnemies(st);
   return st;
+}
+
+export function evolveMechWeapon(
+  state: MechArenaState,
+  evolution: MechWeaponEvolutionId
+): boolean {
+  if (state.phase !== 'playing' || state.weaponEvolution !== null) return false;
+  const ready =
+    (state.upgrades.weapon >= 3 && state.upgrades.booster >= 3) ||
+    state.wave >= 4 ||
+    state.kills >= 12;
+  if (!ready) return false;
+  state.weaponEvolution = evolution;
+  return true;
 }
 
 export function stepMechArena(
@@ -246,7 +302,8 @@ export function stepMechArena(
     fireRailgun: boolean;
     boost: boolean;
     overdrive: boolean;
-  }
+  },
+  bonuses?: CosmicTalentBonuses
 ): MechStepEvents {
   const events: MechStepEvents = {
     plasmaFired: false,
@@ -257,11 +314,23 @@ export function stepMechArena(
     playerHit: false,
     victory: false,
     gameOver: false,
+    hitPoints: [],
+    killPoints: [],
+    telegraphImpacts: [],
   };
 
   if (state.phase !== 'playing') return events;
+  const damageMult = bonuses?.damageMult ?? 1;
+  const hullMult = bonuses?.hullMult ?? 1;
+  const econMult = bonuses?.econMult ?? 1;
+  const chronoMult = bonuses?.chronoMult ?? 1;
   const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
   state.elapsedSec += dt;
+  for (const e of state.enemies) {
+    if (e.hitFlash && e.hitFlash > 0) {
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 6.5);
+    }
+  }
 
   state.plasmaCooldown = Math.max(0, state.plasmaCooldown - dt);
   state.railgunCooldown = Math.max(0, state.railgunCooldown - dt);
@@ -274,7 +343,7 @@ export function stepMechArena(
   if (input.overdrive && state.overdriveCharge >= 100 && state.overdriveActiveTimer <= 0) {
     state.overdriveCharge = 0;
     state.overdriveActiveTimer = 6.0;
-    state.armor = Math.min(state.maxArmor, state.armor + 25);
+    state.armor = Math.min(state.maxArmor, state.armor + Math.round(25 * hullMult));
     events.overdriveStarted = true;
   }
 
@@ -287,7 +356,7 @@ export function stepMechArena(
     mz /= mag;
   }
 
-  const boostCdMax = Math.max(1.2, 2.5 - (state.upgrades.booster - 1) * 0.25);
+  const boostCdMax = Math.max(1.2, 2.5 - (state.upgrades.booster - 1) * 0.25) / chronoMult;
   if (input.boost && state.boostCooldown <= 0) {
     state.boostCooldown = boostCdMax;
     state.boostActiveTimer = 0.25;
@@ -299,7 +368,7 @@ export function stepMechArena(
     events.boosted = true;
   }
 
-  const baseSpeed = 7.4 + (state.upgrades.booster - 1) * 0.9;
+  const baseSpeed = (7.4 + (state.upgrades.booster - 1) * 0.9) * chronoMult;
   const speed = state.boostActiveTimer > 0 ? baseSpeed * 1.9 : baseSpeed;
   state.player.x += mx * speed * dt;
   state.player.z += mz * speed * dt;
@@ -329,23 +398,27 @@ export function stepMechArena(
 
   // Plasma Autocannon
   if (input.firePlasma && state.plasmaCooldown <= 0) {
-    state.plasmaCooldown = 0.22 / odMult;
+    state.plasmaCooldown = (state.weaponEvolution === 'plasma_storm' ? 0.14 : 0.22) / odMult / chronoMult;
     const a = state.player.yaw;
-    state.projectiles.push({
-      id: state.nextEntityId++,
-      x: state.player.x + Math.sin(a) * 1.6,
-      z: state.player.z + Math.cos(a) * 1.6,
-      vx: Math.sin(a) * 32,
-      vz: Math.cos(a) * 32,
-      damage: 18 * weaponBonus,
-      fromPlayer: true,
-      life: 1.2,
-    });
+    const spreadAngles = state.weaponEvolution === 'plasma_storm' ? [-0.14, 0, 0.14] : [0];
+    for (const offset of spreadAngles) {
+      const ang = a + offset;
+      state.projectiles.push({
+        id: state.nextEntityId++,
+        x: state.player.x + Math.sin(ang) * 1.6,
+        z: state.player.z + Math.cos(ang) * 1.6,
+        vx: Math.sin(ang) * 32,
+        vz: Math.cos(ang) * 32,
+        damage: 18 * weaponBonus * damageMult * (state.weaponEvolution === 'plasma_storm' ? 0.85 : 1),
+        fromPlayer: true,
+        life: 1.2,
+      });
+    }
     events.plasmaFired = true;
   }
 
   // Piercing Railgun (instant beam piercing all enemies along sightline)
-  const railCdMax = Math.max(1.2, 2.6 - (state.upgrades.weapon - 1) * 0.2) / odMult;
+  const railCdMax = (Math.max(1.2, 2.6 - (state.upgrades.weapon - 1) * 0.2) / odMult) / chronoMult;
   if (input.fireRailgun && state.railgunCooldown <= 0) {
     state.railgunCooldown = railCdMax;
     const a = state.player.yaw;
@@ -360,14 +433,17 @@ export function stepMechArena(
       z2: state.player.z + dirZ * beamLen,
       life: 0.22,
     });
+    const isNova = state.weaponEvolution === 'nova_rail';
     for (const e of state.enemies) {
       const rx = e.x - state.player.x;
       const rz = e.z - state.player.z;
       const proj = rx * dirX + rz * dirZ;
       if (proj > 0 && proj < beamLen) {
         const perp = Math.abs(rx * -dirZ + rz * dirX);
-        if (perp <= e.radius + 1.1) {
-          e.hp -= 62 * weaponBonus;
+        if (perp <= e.radius + (isNova ? 1.8 : 1.1)) {
+          e.hp -= 62 * weaponBonus * damageMult * (isNova ? 1.35 : 1);
+          e.hitFlash = 1.0;
+          events.hitPoints.push({ x: e.x, z: e.z, heavy: true });
           if (state.overdriveActiveTimer <= 0) {
             state.overdriveCharge = Math.min(100, state.overdriveCharge + 4);
           }
@@ -395,6 +471,8 @@ export function stepMechArena(
       for (const e of state.enemies) {
         if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 0.65) {
           e.hp -= p.damage;
+          e.hitFlash = 1.0;
+          events.hitPoints.push({ x: p.x, z: p.z, heavy: false });
           if (state.overdriveActiveTimer <= 0) {
             state.overdriveCharge = Math.min(100, state.overdriveCharge + 4);
           }
@@ -421,6 +499,7 @@ export function stepMechArena(
     const tg = state.telegraphs[i];
     tg.timer -= dt;
     if (tg.timer <= 0) {
+      events.telegraphImpacts.push({ x: tg.x, z: tg.z, radius: tg.radius });
       if (
         Math.hypot(state.player.x - tg.x, state.player.z - tg.z) <= tg.radius &&
         state.invulnTimer <= 0
@@ -439,7 +518,7 @@ export function stepMechArena(
     const e = state.enemies[i];
     if (e.hp <= 0) {
       state.kills += 1;
-      state.creditsEarned += e.isBoss ? 300 : 45;
+      state.creditsEarned += Math.round((e.isMegaBoss ? 800 : e.isBoss ? 300 : 45) * econMult);
       if (state.overdriveActiveTimer <= 0) {
         state.overdriveCharge = Math.min(100, state.overdriveCharge + 15);
       }
@@ -447,6 +526,7 @@ export function stepMechArena(
         bossDefeated = true;
       }
       events.enemyKilled = true;
+      events.killPoints.push({ x: e.x, z: e.z, isBoss: e.isBoss });
       state.enemies.splice(i, 1);
       continue;
     }
@@ -469,17 +549,32 @@ export function stepMechArena(
     e.fireTimer -= dt;
     if (e.fireTimer <= 0) {
       if (e.isBoss) {
-        e.fireTimer = 2.6;
+        e.fireTimer = e.isMegaBoss ? 2.1 : 2.6;
         // Red warning telegraph artillery slam + spread shots
         state.telegraphs.push({
           id: state.nextEntityId++,
           x: state.player.x,
           z: state.player.z,
-          radius: 4.2,
+          radius: e.isMegaBoss ? 5.2 : 4.2,
           timer: 1.25,
           maxTimer: 1.25,
-          damage: 24,
+          damage: e.isMegaBoss ? 34 : 24,
         });
+        if (e.isMegaBoss) {
+          for (const spread of [-0.32, 0.32]) {
+            const sa = Math.atan2(dx, dz) + spread;
+            state.projectiles.push({
+              id: state.nextEntityId++,
+              x: e.x + Math.sin(sa) * 2.2,
+              z: e.z + Math.cos(sa) * 2.2,
+              vx: Math.sin(sa) * 18,
+              vz: Math.cos(sa) * 18,
+              damage: 16,
+              fromPlayer: false,
+              life: 2.0,
+            });
+          }
+        }
       } else {
         e.fireTimer = 2.1;
         state.projectiles.push({
@@ -504,8 +599,8 @@ export function stepMechArena(
     return events;
   }
 
-  // Defeating Wave 3 Boss Titan immediately clears remaining escorts and triggers Victory
-  if (bossDefeated && state.wave >= 3) {
+  // First clear of Wave 3 Boss Titan unlocks Victory milestone; once endlessMode is enabled, waves loop forever!
+  if (bossDefeated && state.wave >= 3 && !state.endlessMode) {
     state.enemies = [];
     state.telegraphs = [];
     state.phase = 'victory';
@@ -513,14 +608,15 @@ export function stepMechArena(
     return events;
   }
 
-  // Advance waves or Victory after Wave 3 Boss Titan defeated
+  // Advance waves endlessly or trigger first Wave 3 Victory
   if (state.enemies.length === 0) {
-    if (state.wave >= 3) {
+    if (state.wave >= 3 && !state.endlessMode) {
       state.phase = 'victory';
       events.victory = true;
     } else {
       state.wave += 1;
-      state.armor = Math.min(state.maxArmor, state.armor + 25);
+      state.telegraphs = [];
+      state.armor = Math.min(state.maxArmor, state.armor + Math.round(state.maxArmor * 0.25));
       spawnWaveEnemies(state);
     }
   }
@@ -528,12 +624,37 @@ export function stepMechArena(
   return events;
 }
 
-export function snapshotMechArena(state: MechArenaState): MechArenaHudSnapshot {
+/**
+ * Transitions from the Wave 3 Victory milestone into uncapped Endless Arena Waves (4 -> ∞).
+ */
+export function continueMechArenaEndless(state: MechArenaState): void {
+  if (state.phase !== 'victory') return;
+  state.endlessMode = true;
+  state.phase = 'playing';
+  state.wave = Math.max(4, state.wave + 1);
+  state.enemies = [];
+  state.telegraphs = [];
+  state.projectiles = [];
+  state.armor = Math.min(state.maxArmor, state.armor + Math.round(state.maxArmor * 0.45));
+  spawnWaveEnemies(state);
+}
+
+export function snapshotMechArena(
+  state: MechArenaState,
+  bonuses?: CosmicTalentBonuses
+): MechArenaHudSnapshot {
   const boss = state.enemies.find((e) => e.isBoss);
-  const boostCdMax = Math.max(1.2, 2.5 - (state.upgrades.booster - 1) * 0.25);
-  const railCdMax = Math.max(1.2, 2.6 - (state.upgrades.weapon - 1) * 0.2);
+  const chronoMult = bonuses?.chronoMult ?? 1;
+  const boostCdMax = Math.max(1.2, 2.5 - (state.upgrades.booster - 1) * 0.25) / chronoMult;
+  const railCdMax = Math.max(1.2, 2.6 - (state.upgrades.weapon - 1) * 0.2) / chronoMult;
+  const evolutionReady =
+    state.weaponEvolution === null &&
+    ((state.upgrades.weapon >= 3 && state.upgrades.booster >= 3) ||
+      state.wave >= 4 ||
+      state.kills >= 12);
   return {
     phase: state.phase,
+    endlessMode: state.endlessMode,
     wave: state.wave,
     armor: Math.ceil(state.armor),
     maxArmor: state.maxArmor,
@@ -544,6 +665,9 @@ export function snapshotMechArena(state: MechArenaState): MechArenaHudSnapshot {
     creditsEarned: state.creditsEarned,
     kills: state.kills,
     bossHpRatio: boss ? Math.max(0, boss.hp / boss.maxHp) : null,
+    isMegaBossActive: Boolean(boss?.isMegaBoss),
+    weaponEvolution: state.weaponEvolution,
+    evolutionReady,
   };
 }
 

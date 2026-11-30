@@ -1,16 +1,31 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import { useAppStore } from '@/stores/useAppStore';
 import { PerformanceManager } from '@/engine/performance/PerformanceManager';
 import { CameraManager } from '@/engine/camera/CameraManager';
+import {
+  GALACTIC_HABITABLE_ZONE,
+  LOCAL_NEIGHBORHOOD_RING_RADIUS,
+  MILKY_WAY_LANDMARKS,
+  MILKY_WAY_SPIRAL_ARMS,
+  SOL_SCENE_POSITION,
+  computeS2OrbitPoint,
+  computeSpiralArmCurvePoints,
+  S2_ORBITAL_PERIOD_YEARS,
+  type GalaxyLandmarkId,
+} from '@/data/milkyWayAtlasData';
 import galaxyVert from '@/shaders/galaxy/galaxy.vert.glsl';
 import galaxyFrag from '@/shaders/galaxy/galaxy.frag.glsl';
 import galaxyNebulaVert from '@/shaders/galaxy/galaxyNebula.vert.glsl';
 import galaxyNebulaFrag from '@/shaders/galaxy/galaxyNebula.frag.glsl';
 
-interface GalaxySceneProps {
+export interface GalaxySceneProps {
   onEnterSolarSystem?: () => void;
+  selectedLandmarkId?: GalaxyLandmarkId | null;
+  onSelectLandmark?: (id: GalaxyLandmarkId | null) => void;
+  onEnterLandmark?: (id: GalaxyLandmarkId) => void;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -18,7 +33,16 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) => {
+const OTHER_LANDMARKS = MILKY_WAY_LANDMARKS.filter(
+  (lm) => lm.id !== 'sol_system' && lm.id !== 'sgr_a_star'
+);
+
+export const GalaxyScene: React.FC<GalaxySceneProps> = ({
+  onEnterSolarSystem,
+  selectedLandmarkId,
+  onSelectLandmark,
+  onEnterLandmark,
+}) => {
   const rootGroupRef = useRef<THREE.Group>(null);
   const pointsRef = useRef<THREE.Points>(null);
   const materialRef = useRef<THREE.ShaderMaterial>(null);
@@ -31,7 +55,23 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
   const ring1MatRef = useRef<THREE.MeshBasicMaterial>(null);
   const ring2MatRef = useRef<THREE.MeshBasicMaterial>(null);
   const beamMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const ghzBandMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const ghzInnerBorderMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const ghzOuterBorderMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const localMagRingMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const sgrHitMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const sgrHaloMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const s2StarRef = useRef<THREE.Mesh>(null);
+  const s2StarMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const landmarkCoreMatsRef = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
+  const landmarkRingMatsRef = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
   const warmupFramesRef = useRef(0);
+  const s2TimeYearsRef = useRef(0);
+  const s2ScratchRef = useRef<[number, number, number]>([0, 0, 0]);
+
+  const [internalSelectedId, setInternalSelectedId] = useState<GalaxyLandmarkId | null>(null);
+  const activeSelectedId =
+    selectedLandmarkId !== undefined ? selectedLandmarkId : internalSelectedId;
 
   const quality = useAppStore((state) => state.graphicsQuality);
   const detectedGPUTier = useAppStore((state) => state.detectedGPUTier);
@@ -42,26 +82,116 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
   );
   const maxRadius = 360;
 
+  // 4 logarithmic spiral arm guide curves (NOOP_RAYCAST)
+  const spiralArmLines = useMemo(() => {
+    return MILKY_WAY_SPIRAL_ARMS.map((arm) => {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(computeSpiralArmCurvePoints(arm, 72), 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: arm.colorHex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.raycast = NOOP_RAYCAST;
+      return line;
+    });
+  }, []);
+
+  // Relativistic Schwarzschild precessing rosette orbit for star S2 around Sgr A*
+  const s2OrbitLine = useMemo(() => {
+    const sampleCount = 260;
+    const totalYears = S2_ORBITAL_PERIOD_YEARS * 4;
+    const positions = new Float32Array(sampleCount * 3);
+    const scratch: [number, number, number] = [0, 0, 0];
+    for (let i = 0; i < sampleCount; i++) {
+      const tYears = (i / (sampleCount - 1)) * totalYears;
+      computeS2OrbitPoint(tYears, scratch);
+      positions[i * 3] = scratch[0];
+      positions[i * 3 + 1] = scratch[1];
+      positions[i * 3 + 2] = scratch[2];
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: '#fde047',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.raycast = NOOP_RAYCAST;
+    return line;
+  }, []);
+
+  // Connector spokes from Sol [115, 2, 70] to local-ring-magnified stars
+  const localSpokeLines = useMemo(() => {
+    const magnified = MILKY_WAY_LANDMARKS.filter((lm) => lm.localRingMagnified);
+    const positions = new Float32Array(magnified.length * 6);
+    magnified.forEach((lm, idx) => {
+      positions[idx * 6] = SOL_SCENE_POSITION[0];
+      positions[idx * 6 + 1] = SOL_SCENE_POSITION[1];
+      positions[idx * 6 + 2] = SOL_SCENE_POSITION[2];
+      positions[idx * 6 + 3] = lm.scenePosition[0];
+      positions[idx * 6 + 4] = lm.scenePosition[1];
+      positions[idx * 6 + 5] = lm.scenePosition[2];
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.raycast = NOOP_RAYCAST;
+    return lines;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      spiralArmLines.forEach((line) => {
+        line.geometry.dispose();
+        (line.material as THREE.Material).dispose();
+      });
+      s2OrbitLine.geometry.dispose();
+      (s2OrbitLine.material as THREE.Material).dispose();
+      localSpokeLines.geometry.dispose();
+      (localSpokeLines.material as THREE.Material).dispose();
+    };
+  }, [spiralArmLines, s2OrbitLine, localSpokeLines]);
+
   useEffect(() => {
     const root = rootGroupRef.current;
     const pts = pointsRef.current;
     const mat = materialRef.current;
     const nebMat = nebulaMatRef.current;
     return () => {
-      mat?.dispose();
-      nebMat?.dispose();
-      root?.traverse((obj) => {
-        if (obj === pts) return;
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh) {
-          mesh.geometry?.dispose();
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach((m) => m.dispose());
-          } else {
-            mesh.material?.dispose();
+      if (mat && typeof mat.dispose === 'function') {
+        mat.dispose();
+      }
+      if (nebMat && typeof nebMat.dispose === 'function') {
+        nebMat.dispose();
+      }
+      if (root && typeof root.traverse === 'function') {
+        root.traverse((obj) => {
+          if (obj === pts) return;
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.geometry?.dispose();
+            if (Array.isArray(mesh.material)) {
+              mesh.material.forEach((m) => m.dispose());
+            } else {
+              mesh.material?.dispose();
+            }
           }
-        }
-      });
+        });
+      }
+      if (typeof document !== 'undefined') {
+        document.body.style.cursor = 'auto';
+      }
     };
   }, []);
 
@@ -222,7 +352,7 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
     () => ({
       uTime: { value: 0 },
       uSize: { value: 2.4 },
-      uOpacity: { value: 0 }
+      uOpacity: { value: 0 },
     }),
     []
   );
@@ -230,10 +360,25 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
   const nebulaUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uOpacity: { value: 0 }
+      uOpacity: { value: 0 },
     }),
     []
   );
+
+  const handleSelectLandmark = (id: GalaxyLandmarkId) => {
+    if (selectedLandmarkId === undefined) {
+      setInternalSelectedId(id);
+    }
+    onSelectLandmark?.(id);
+  };
+
+  const handleEnterLandmark = (id: GalaxyLandmarkId) => {
+    if (onEnterLandmark) {
+      onEnterLandmark(id);
+    } else if (id === 'sol_system') {
+      onEnterSolarSystem?.();
+    }
+  };
 
   useFrame((_, delta) => {
     const root = rootGroupRef.current;
@@ -256,6 +401,24 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
         if (ring1MatRef.current) ring1MatRef.current.opacity = 0;
         if (ring2MatRef.current) ring2MatRef.current.opacity = 0;
         if (beamMatRef.current) beamMatRef.current.opacity = 0;
+        if (ghzBandMatRef.current) ghzBandMatRef.current.opacity = 0;
+        if (ghzInnerBorderMatRef.current) ghzInnerBorderMatRef.current.opacity = 0;
+        if (ghzOuterBorderMatRef.current) ghzOuterBorderMatRef.current.opacity = 0;
+        if (localMagRingMatRef.current) localMagRingMatRef.current.opacity = 0;
+        if (sgrHitMatRef.current) sgrHitMatRef.current.opacity = 0;
+        if (sgrHaloMatRef.current) sgrHaloMatRef.current.opacity = 0;
+        if (s2StarMatRef.current) s2StarMatRef.current.opacity = 0;
+        spiralArmLines.forEach((l) => {
+          (l.material as THREE.LineBasicMaterial).opacity = 0;
+        });
+        (s2OrbitLine.material as THREE.LineBasicMaterial).opacity = 0;
+        (localSpokeLines.material as THREE.LineBasicMaterial).opacity = 0;
+        landmarkCoreMatsRef.current.forEach((m) => {
+          if (m) m.opacity = 0;
+        });
+        landmarkRingMatsRef.current.forEach((m) => {
+          if (m) m.opacity = 0;
+        });
       } else {
         root.visible = false;
       }
@@ -297,6 +460,50 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
     if (beamMatRef.current) {
       beamMatRef.current.opacity = 0.5 * beaconAlpha;
     }
+    if (ghzBandMatRef.current) {
+      ghzBandMatRef.current.opacity = 0.08 * beaconAlpha;
+    }
+    if (ghzInnerBorderMatRef.current) {
+      ghzInnerBorderMatRef.current.opacity = 0.28 * beaconAlpha;
+    }
+    if (ghzOuterBorderMatRef.current) {
+      ghzOuterBorderMatRef.current.opacity = 0.28 * beaconAlpha;
+    }
+    if (localMagRingMatRef.current) {
+      localMagRingMatRef.current.opacity = 0.35 * beaconAlpha;
+    }
+    if (sgrHitMatRef.current) {
+      sgrHitMatRef.current.opacity = (activeSelectedId === 'sgr_a_star' ? 0.55 : 0.18) * beaconAlpha;
+    }
+    if (sgrHaloMatRef.current) {
+      sgrHaloMatRef.current.opacity = (activeSelectedId === 'sgr_a_star' ? 0.92 : 0.45) * beaconAlpha;
+    }
+    if (s2StarMatRef.current) {
+      s2StarMatRef.current.opacity = beaconAlpha;
+    }
+
+    spiralArmLines.forEach((l) => {
+      (l.material as THREE.LineBasicMaterial).opacity = 0.26 * beaconAlpha;
+    });
+    (s2OrbitLine.material as THREE.LineBasicMaterial).opacity =
+      (activeSelectedId === 'sgr_a_star' ? 0.85 : 0.42) * beaconAlpha;
+    (localSpokeLines.material as THREE.LineBasicMaterial).opacity = 0.32 * beaconAlpha;
+
+    OTHER_LANDMARKS.forEach((lm, idx) => {
+      const isSelected = activeSelectedId === lm.id;
+      const coreMat = landmarkCoreMatsRef.current[idx];
+      const ringMat = landmarkRingMatsRef.current[idx];
+      if (coreMat) coreMat.opacity = (isSelected ? 1.0 : 0.9) * beaconAlpha;
+      if (ringMat) ringMat.opacity = (isSelected ? 0.95 : 0.48) * beaconAlpha;
+    });
+
+    // Advance S2 star along relativistic precessing Schwarzschild orbit (0 Vector3 allocations)
+    s2TimeYearsRef.current += delta * 2.4;
+    if (s2StarRef.current) {
+      const pt = computeS2OrbitPoint(s2TimeYearsRef.current, s2ScratchRef.current);
+      s2StarRef.current.position.set(pt[0], pt[1], pt[2]);
+    }
+
     if (beaconRingsRef.current) {
       beaconRingsRef.current.rotation.z += delta * 0.45;
     }
@@ -306,12 +513,16 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
   });
 
   // Solar system position within Milky Way (Orion Spur, ~26,000 light years from core)
-  const solPos: [number, number, number] = [115, 2, 70];
+  const solPos: [number, number, number] = [
+    SOL_SCENE_POSITION[0],
+    SOL_SCENE_POSITION[1],
+    SOL_SCENE_POSITION[2],
+  ];
 
   return (
     <group ref={rootGroupRef} visible={false}>
       {/* 1. Volumetric Diffuse Interstellar Gas & Dark Dust Lanes Plane */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
         <planeGeometry args={[780, 780]} />
         <shaderMaterial
           ref={nebulaMatRef}
@@ -326,7 +537,7 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
       </mesh>
 
       {/* 2. Multi-Population Stars Points Cloud */}
-      <points ref={pointsRef} geometry={geometry}>
+      <points ref={pointsRef} geometry={geometry} raycast={NOOP_RAYCAST}>
         <shaderMaterial
           ref={materialRef}
           vertexShader={galaxyVert}
@@ -338,10 +549,73 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
         />
       </points>
 
-      {/* 3. Luminous Central Galactic Bulge & Sagittarius A* Core Glow */}
+      {/* 2b. Galactic Habitable Zone Ring (4..10 kpc) */}
+      <group position={[0, 0.22, 0]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <ringGeometry
+            args={[
+              GALACTIC_HABITABLE_ZONE.innerSceneRadius,
+              GALACTIC_HABITABLE_ZONE.outerSceneRadius,
+              96,
+            ]}
+          />
+          <meshBasicMaterial
+            ref={ghzBandMatRef}
+            color="#10b981"
+            transparent
+            depthWrite={false}
+            opacity={0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <ringGeometry
+            args={[
+              GALACTIC_HABITABLE_ZONE.innerSceneRadius - 0.35,
+              GALACTIC_HABITABLE_ZONE.innerSceneRadius + 0.35,
+              96,
+            ]}
+          />
+          <meshBasicMaterial
+            ref={ghzInnerBorderMatRef}
+            color="#34d399"
+            transparent
+            depthWrite={false}
+            opacity={0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <ringGeometry
+            args={[
+              GALACTIC_HABITABLE_ZONE.outerSceneRadius - 0.35,
+              GALACTIC_HABITABLE_ZONE.outerSceneRadius + 0.35,
+              96,
+            ]}
+          />
+          <meshBasicMaterial
+            ref={ghzOuterBorderMatRef}
+            color="#34d399"
+            transparent
+            depthWrite={false}
+            opacity={0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      </group>
+
+      {/* 2c. 4 Logarithmic Spiral Arm Guides */}
+      {spiralArmLines.map((lineObj, idx) => (
+        <primitive key={MILKY_WAY_SPIRAL_ARMS[idx].id} object={lineObj} />
+      ))}
+
+      {/* 2d. Local Solar-Neighborhood Magnification Connector Spokes */}
+      <primitive object={localSpokeLines} />
+
+      {/* 3. Luminous Central Galactic Bulge & Sagittarius A* Core + Precessing S2 Orbit */}
       <group ref={coreRef} position={[0, 0, 0]}>
         {/* Blinding White Core */}
-        <mesh>
+        <mesh raycast={NOOP_RAYCAST}>
           <sphereGeometry args={[14.0, 32, 32]} />
           <meshBasicMaterial
             ref={coreInnerMatRef}
@@ -352,7 +626,7 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
           />
         </mesh>
         {/* Warm Golden Corona */}
-        <mesh>
+        <mesh raycast={NOOP_RAYCAST}>
           <sphereGeometry args={[28.0, 32, 32]} />
           <meshBasicMaterial
             ref={coreOuterMatRef}
@@ -365,14 +639,78 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
         </mesh>
       </group>
 
-      {/* 4. "YOU ARE HERE / SOL SYSTEM" Holographic Navigation Beacon */}
-      <group position={solPos}>
-        {/* Clickable Sun Sphere */}
+      {/* Sgr A* Landmark Hit Target & S2 Relativistic Precession Orbit */}
+      <group position={[0, 0, 0]}>
         <mesh
+          name="galaxy-landmark-sgr_a_star"
           onClick={(e) => {
             if (CameraManager.getInstance().galaxyBlend < 0.8) return;
             e.stopPropagation();
-            onEnterSolarSystem?.();
+            handleSelectLandmark('sgr_a_star');
+          }}
+          onDoubleClick={(e) => {
+            if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+            e.stopPropagation();
+            handleEnterLandmark('sgr_a_star');
+          }}
+          onPointerOver={() => {
+            if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+            document.body.style.cursor = 'pointer';
+          }}
+          onPointerOut={() => {
+            document.body.style.cursor = 'auto';
+          }}
+        >
+          <sphereGeometry args={[4.5, 20, 20]} />
+          <meshBasicMaterial
+            ref={sgrHitMatRef}
+            color="#fbbf24"
+            transparent
+            depthWrite={false}
+            opacity={0}
+          />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <ringGeometry args={[15.5, 16.5, 48]} />
+          <meshBasicMaterial
+            ref={sgrHaloMatRef}
+            color="#fbbf24"
+            transparent
+            depthWrite={false}
+            opacity={0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+        <primitive object={s2OrbitLine} />
+        <mesh ref={s2StarRef} raycast={NOOP_RAYCAST}>
+          <sphereGeometry args={[1.15, 14, 14]} />
+          <meshBasicMaterial
+            ref={s2StarMatRef}
+            color="#fef08a"
+            transparent
+            depthWrite={false}
+            opacity={0}
+          />
+        </mesh>
+      </group>
+
+      {/* 4. "YOU ARE HERE / SOL SYSTEM" Holographic Navigation Beacon + Local Magnification Ring */}
+      <group position={solPos}>
+        {/* Clickable Sun Sphere (3.2-unit pick sphere) */}
+        <mesh
+          name="galaxy-landmark-sol_system"
+          onClick={(e) => {
+            if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+            e.stopPropagation();
+            handleSelectLandmark('sol_system');
+            if (!onSelectLandmark && !onEnterLandmark) {
+              onEnterSolarSystem?.();
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+            e.stopPropagation();
+            handleEnterLandmark('sol_system');
           }}
           onPointerOver={() => {
             if (CameraManager.getInstance().galaxyBlend < 0.8) return;
@@ -394,7 +732,7 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
 
         {/* Pulsing Holographic Concentric Rings */}
         <group ref={beaconRingsRef} rotation={[Math.PI / 2, 0, 0]}>
-          <mesh>
+          <mesh raycast={NOOP_RAYCAST}>
             <ringGeometry args={[5.5, 6.5, 32]} />
             <meshBasicMaterial
               ref={ring1MatRef}
@@ -405,7 +743,7 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
               side={THREE.DoubleSide}
             />
           </mesh>
-          <mesh>
+          <mesh raycast={NOOP_RAYCAST}>
             <ringGeometry args={[8.0, 8.8, 32]} />
             <meshBasicMaterial
               ref={ring2MatRef}
@@ -418,8 +756,27 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
           </mesh>
         </group>
 
+        {/* Local Solar-Neighborhood Magnification Ring (>= 6.5 units clear of Sol 3.2 pick sphere) */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
+          <ringGeometry
+            args={[
+              LOCAL_NEIGHBORHOOD_RING_RADIUS - 0.25,
+              LOCAL_NEIGHBORHOOD_RING_RADIUS + 0.25,
+              64,
+            ]}
+          />
+          <meshBasicMaterial
+            ref={localMagRingMatRef}
+            color="#22d3ee"
+            transparent
+            depthWrite={false}
+            opacity={0}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+
         {/* Vertical Holographic Light Beacon */}
-        <mesh position={[0, 18, 0]}>
+        <mesh position={[0, 18, 0]} raycast={NOOP_RAYCAST}>
           <cylinderGeometry args={[0.3, 0.3, 36, 16]} />
           <meshBasicMaterial
             ref={beamMatRef}
@@ -430,7 +787,69 @@ export const GalaxyScene: React.FC<GalaxySceneProps> = ({ onEnterSolarSystem }) 
           />
         </mesh>
       </group>
+
+      {/* 5. Remaining 12 Real-Coordinate Milky Way Landmarks */}
+      {OTHER_LANDMARKS.map((lm, idx) => {
+        const isSelected = activeSelectedId === lm.id;
+        return (
+          <group
+            key={lm.id}
+            position={[lm.scenePosition[0], lm.scenePosition[1], lm.scenePosition[2]]}
+          >
+            {/* Clickable Landmark Hit Sphere guarded by galaxyBlend < 0.8 */}
+            <mesh
+              name={`galaxy-landmark-${lm.id}`}
+              onClick={(e) => {
+                if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+                e.stopPropagation();
+                handleSelectLandmark(lm.id);
+              }}
+              onDoubleClick={(e) => {
+                if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+                e.stopPropagation();
+                handleEnterLandmark(lm.id);
+              }}
+              onPointerOver={() => {
+                if (CameraManager.getInstance().galaxyBlend < 0.8) return;
+                document.body.style.cursor = 'pointer';
+              }}
+              onPointerOut={() => {
+                document.body.style.cursor = 'auto';
+              }}
+            >
+              <sphereGeometry args={[2.2, 16, 16]} />
+              <meshBasicMaterial
+                ref={(el) => {
+                  landmarkCoreMatsRef.current[idx] = el;
+                }}
+                color={lm.colorHex}
+                transparent
+                depthWrite={false}
+                opacity={0}
+              />
+            </mesh>
+
+            {/* Decorative Selection / Category Halo Ring */}
+            <mesh
+              rotation={[-Math.PI / 2, 0, 0]}
+              scale={isSelected ? 1.45 : 1.0}
+              raycast={NOOP_RAYCAST}
+            >
+              <ringGeometry args={[2.7, 3.25, 32]} />
+              <meshBasicMaterial
+                ref={(el) => {
+                  landmarkRingMatsRef.current[idx] = el;
+                }}
+                color={lm.colorHex}
+                transparent
+                depthWrite={false}
+                opacity={0}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          </group>
+        );
+      })}
     </group>
   );
 };
-

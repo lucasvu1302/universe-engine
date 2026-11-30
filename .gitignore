@@ -18,6 +18,7 @@ node_modules
 .pnpm-store
 
 # Testing artifacts
+.vitest/
 test-results/
 playwright-report/
 blob-report/

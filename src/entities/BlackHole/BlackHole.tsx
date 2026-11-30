@@ -64,11 +64,26 @@ export const BlackHole: React.FC<BlackHoleProps> = ({ onSelect, onFocus }) => {
       groupRef.current.worldToLocal(scratchCamPos);
       volumeMatRef.current.uniforms.uLocalCamPos.value.copy(scratchCamPos);
 
+      const camDist = scratchCamPos.length();
       // Single-sided adaptive culling: FrontSide outside 65.5, BackSide inside 65.5
-      const desiredSide = scratchCamPos.length() < 65.5 ? THREE.BackSide : THREE.FrontSide;
+      const desiredSide = camDist < 65.5 ? THREE.BackSide : THREE.FrontSide;
       if (volumeMatRef.current.side !== desiredSide) {
         volumeMatRef.current.side = desiredSide;
         volumeMatRef.current.needsUpdate = true;
+      }
+
+      // Adapt raymarch step count downward based on projected screen distance when unfocused
+      if (isSelected || camDist < 180) {
+        volumeMatRef.current.uniforms.uMaxSteps.value = raymarchSteps;
+      } else {
+        const fovDeg = (state.camera as THREE.PerspectiveCamera).fov ?? 50;
+        const halfTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+        const projectedRadius = 65.0 / Math.max(1.0, camDist * halfTan);
+        const lodT = THREE.MathUtils.clamp((projectedRadius - 0.16) / 0.48, 0, 1);
+        const minSteps = Math.min(24, raymarchSteps);
+        volumeMatRef.current.uniforms.uMaxSteps.value = Math.round(
+          THREE.MathUtils.lerp(minSteps, raymarchSteps, lodT)
+        );
       }
     }
   });

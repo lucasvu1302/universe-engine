@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { NOOP_RAYCAST } from '@/engine/three/sceneCleanup';
 import sunVert from '@/shaders/sun/sun.vert.glsl';
 import sunFrag from '@/shaders/sun/sun.frag.glsl';
 import prominenceVert from '@/shaders/sun/prominence.vert.glsl';
@@ -11,21 +12,40 @@ import { CELESTIAL_BODIES } from '@/data/celestialData';
 import { SimulationClock } from '@/engine/simulation/SimulationClock';
 import { PlanetaryEventsLayer } from '@/entities/Phenomena/PlanetaryEventsLayer';
 import { useAppStore } from '@/stores/useAppStore';
+import { AssetManager } from '@/engine/assets/AssetManager';
+import { PerformanceManager } from '@/engine/performance/PerformanceManager';
+import { SolarInPlaceCutaway } from '@/entities/Sun/SolarInPlaceCutaway';
+import {
+  clampSolarCutawayAngle,
+  computeSolarCycleState,
+  getSolarChannelMeta,
+  type SolarChannelId,
+  type SolarCutawayAngle,
+  type SolarHelioPMode,
+} from '@/simulation/heliophysics/SolarHelioPhysics';
 
-interface SunProps {
+export interface SunProps {
   onSelect?: () => void;
   radiusOverride?: number;
   omitLights?: boolean;
   hideEvents?: boolean;
+  solarChannel?: SolarChannelId;
+  solarCutawayAngleDeg?: SolarCutawayAngle;
+  solarHelioPMode?: SolarHelioPMode;
+  solarCycleYear?: number | null;
+  epochYear?: number;
 }
-
-const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
 
 export const Sun: React.FC<SunProps> = ({
   onSelect,
   radiusOverride,
   omitLights = false,
-  hideEvents = false
+  hideEvents = false,
+  solarChannel = 'continuum_6173',
+  solarCutawayAngleDeg = 0,
+  solarHelioPMode = 'none',
+  solarCycleYear = null,
+  epochYear = 2026,
 }) => {
   const photosphereMeshRef = useRef<THREE.Mesh>(null);
   const prominenceMeshRef = useRef<THREE.Mesh>(null);
@@ -35,18 +55,35 @@ export const Sun: React.FC<SunProps> = ({
   const coronaMatRef = useRef<THREE.ShaderMaterial>(null);
 
   const setHoveredId = useAppStore((state) => state.setHoveredId);
+  const quality = useAppStore((state) => state.graphicsQuality);
+  const detectedGPUTier = useAppStore((state) => state.detectedGPUTier);
   const sunRadius = radiusOverride ?? CELESTIAL_BODIES.sun.visualRadius;
   const prominenceRadius = sunRadius * 1.24;
   const coronaRadius = sunRadius * 2.15;
 
-  const sphereGeo = useMemo(() => new THREE.SphereGeometry(1, 64, 64), []);
+  const cutawayAngle = clampSolarCutawayAngle(solarCutawayAngleDeg);
+  const channelMeta = getSolarChannelMeta(solarChannel);
+  const cycleState = computeSolarCycleState({ epochYear, solarCycleYear });
+
+  const sphereSegments = useMemo(
+    () => PerformanceManager.getInstance().getQualityProfile(quality, detectedGPUTier).sphereSegments,
+    [quality, detectedGPUTier]
+  );
+  const sphereGeo = useMemo(
+    () => AssetManager.getInstance().getUnitSphereGeometry(sphereSegments),
+    [sphereSegments]
+  );
 
   const photosphereUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uCameraPosition: { value: new THREE.Vector3() },
       uColorCore: { value: new THREE.Color('#fff9e6') },
-      uColorRim: { value: new THREE.Color('#ff4400') }
+      uColorRim: { value: new THREE.Color('#ff4400') },
+      uChannelIndex: { value: 0 },
+      uHalePolarity: { value: 1 },
+      uCycleActivity: { value: 0.65 },
+      uActiveLatRad: { value: 0.35 },
     }),
     []
   );
@@ -72,6 +109,23 @@ export const Sun: React.FC<SunProps> = ({
   );
 
   useEffect(() => {
+    photosphereUniforms.uChannelIndex.value = channelMeta.shaderIndex;
+    photosphereUniforms.uHalePolarity.value = cycleState.halePolaritySign;
+    photosphereUniforms.uCycleActivity.value = cycleState.sunspotActivity01;
+    photosphereUniforms.uActiveLatRad.value = cycleState.activeLatitudeRad;
+    photosphereUniforms.uColorCore.value.set(channelMeta.coreColorHex);
+    photosphereUniforms.uColorRim.value.set(channelMeta.rimColorHex);
+  }, [
+    photosphereUniforms,
+    channelMeta.shaderIndex,
+    channelMeta.coreColorHex,
+    channelMeta.rimColorHex,
+    cycleState.halePolaritySign,
+    cycleState.sunspotActivity01,
+    cycleState.activeLatitudeRad,
+  ]);
+
+  useEffect(() => {
     prominenceUniforms.uSunRadius.value = sunRadius;
     prominenceUniforms.uProminenceRadius.value = prominenceRadius;
     coronaUniforms.uSunRadius.value = sunRadius;
@@ -83,33 +137,38 @@ export const Sun: React.FC<SunProps> = ({
     const prMat = prominenceMatRef.current;
     const cMat = coronaMatRef.current;
     return () => {
-      sphereGeo.dispose();
-      pMat?.dispose();
-      prMat?.dispose();
-      cMat?.dispose();
+      if (typeof pMat?.dispose === 'function') pMat.dispose();
+      if (typeof prMat?.dispose === 'function') prMat.dispose();
+      if (typeof cMat?.dispose === 'function') cMat.dispose();
     };
-  }, [sphereGeo]);
+  }, []);
 
   useFrame((state) => {
     const time = state.clock.getElapsedTime();
     const simTime = SimulationClock.getInstance().simulationTime;
     const camPos = state.camera.position;
 
-    if (photosphereMatRef.current) {
+    photosphereUniforms.uTime.value = time;
+    photosphereUniforms.uCameraPosition.value.copy(camPos);
+    if (photosphereMatRef.current?.uniforms) {
       photosphereMatRef.current.uniforms.uTime.value = time;
       photosphereMatRef.current.uniforms.uCameraPosition.value.copy(camPos);
     }
-    if (photosphereMeshRef.current) {
+    if (photosphereMeshRef.current?.rotation) {
       photosphereMeshRef.current.rotation.y = SimulationClock.calculateRotationAngle(
         CELESTIAL_BODIES.sun.rotationSpeed,
         simTime
       );
     }
-    if (prominenceMatRef.current) {
+    prominenceUniforms.uTime.value = time;
+    prominenceUniforms.uCameraPosition.value.copy(camPos);
+    if (prominenceMatRef.current?.uniforms) {
       prominenceMatRef.current.uniforms.uTime.value = time;
       prominenceMatRef.current.uniforms.uCameraPosition.value.copy(camPos);
     }
-    if (coronaMatRef.current) {
+    coronaUniforms.uTime.value = time;
+    coronaUniforms.uCameraPosition.value.copy(camPos);
+    if (coronaMatRef.current?.uniforms) {
       coronaMatRef.current.uniforms.uTime.value = time;
       coronaMatRef.current.uniforms.uCameraPosition.value.copy(camPos);
     }
@@ -132,11 +191,12 @@ export const Sun: React.FC<SunProps> = ({
 
       {/* Axial-tilt container syncing solar photosphere & live coronal events with SimulationClock */}
       <group rotation={[THREE.MathUtils.degToRad(CELESTIAL_BODIES.sun.axialTiltDeg), 0, 0]}>
-        {/* 1. Photosphere Convective Body */}
+        {/* 1. Photosphere Convective Body (hidden when 3D cutaway is active) */}
         <mesh
           ref={photosphereMeshRef}
           geometry={sphereGeo}
           scale={sunRadius}
+          visible={cutawayAngle === 0}
           onClick={(e) => {
             e.stopPropagation();
             onSelect?.();
@@ -158,6 +218,18 @@ export const Sun: React.FC<SunProps> = ({
             uniforms={photosphereUniforms}
           />
         </mesh>
+
+        {/* 1a. Solar 4-Zone In-Place Cutaway + p-Mode Harmonics (0 draw calls when cutawayAngle === 0) */}
+        {cutawayAngle > 0 && (
+          <SolarInPlaceCutaway
+            sunRadius={sunRadius}
+            solarCutawayAngleDeg={cutawayAngle}
+            solarHelioPMode={solarHelioPMode}
+            solarChannel={solarChannel}
+            solarCycleYear={solarCycleYear}
+            epochYear={epochYear}
+          />
+        )}
 
         {/* 1b. Live Solar Surface & Coronal Events (X9 Flare Loops, CME Plume, AR3664 Sunspots) */}
         {!hideEvents && <PlanetaryEventsLayer bodyId="sun" visualRadius={sunRadius} />}

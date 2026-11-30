@@ -1,5 +1,16 @@
 import { useAppStore } from '@/stores/useAppStore';
 
+export interface SpatialCueOptions {
+  position: [number, number, number];
+  frequency?: number;
+  duration?: number;
+  type?: OscillatorType;
+  gain?: number;
+  refDistance?: number;
+  maxDistance?: number;
+  rolloffFactor?: number;
+}
+
 export class AudioManager {
   private static instance: AudioManager;
 
@@ -278,6 +289,73 @@ export class AudioManager {
 
       osc.start(now);
       osc.stop(now + 0.92);
+    } catch {
+      // Headless safe no-op
+    }
+  }
+
+  /**
+   * Synthesizes a resonant harmonic chime when locking onto an alignment epoch or comet perihelion.
+   */
+  public playAlignmentLock(): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const notes = [440, 659.25, 880];
+      notes.forEach((freq, idx) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const t0 = now + idx * 0.05;
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.16, t0 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(t0);
+        osc.stop(t0 + 0.28);
+      });
+    } catch {
+      // Headless safe no-op
+    }
+  }
+
+  /**
+   * Synthesizes a descending f^-2 dispersed Fast Radio Burst (FRB) sweep proportional to DM.
+   */
+  public playFrbSweep(dmPcCm3 = 500): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const dm = Number.isFinite(dmPcCm3) ? Math.max(50, Math.min(2500, dmPcCm3)) : 500;
+      const dur = 0.22 + (dm / 2500) * 0.58;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1420, now);
+      osc.frequency.exponentialRampToValueAtTime(180, now + dur);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1200, now);
+      filter.frequency.exponentialRampToValueAtTime(240, now + dur);
+      filter.Q.setValueAtTime(2.4, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.28, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur + 0.04);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      osc.stop(now + dur + 0.06);
     } catch {
       // Headless safe no-op
     }
@@ -570,6 +648,352 @@ export class AudioManager {
       if (this.masterGain && this.ctx) {
         this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.1);
       }
+    }
+  }
+
+  public playSpectralShift(bandIndex: number = 0): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const baseFreqs = [330, 260, 440, 620, 195];
+      const f0 = baseFreqs[Math.abs(Math.floor(bandIndex)) % baseFreqs.length] ?? 330;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(f0 * 1.45, now + 0.16);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  public playKilonovaChirp(): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(85, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.42);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.2, now + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.5);
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  /**
+   * Multi-harmonic bronze temple bell resonance for Starlight Sanctuary 3D.
+   */
+  public playSanctuaryBell(): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const partials = [
+        { freq: 196, amp: 0.22, dur: 2.8 },
+        { freq: 392, amp: 0.12, dur: 2.1 },
+        { freq: 587.3, amp: 0.08, dur: 1.5 },
+        { freq: 987.8, amp: 0.04, dur: 0.9 },
+      ];
+      partials.forEach((p) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(p.amp, now + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + p.dur);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + p.dur + 0.05);
+      });
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  /**
+   * Deep cosmic acoustic-peak resonance cue for Extragalactic Laniakea / CMB transitions.
+   */
+  public playCosmologyResonance(tierIdx = 0): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const baseFreq = 110 * Math.pow(1.22, Math.max(0, Math.min(3, tierIdx)));
+      const partials = [
+        { freq: baseFreq, type: 'sine' as OscillatorType, amp: 0.16 },
+        { freq: baseFreq * 1.5, type: 'triangle' as OscillatorType, amp: 0.08 },
+      ];
+      partials.forEach((p) => {
+        if (!this.ctx || !this.masterGain) return;
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const gain = this.ctx.createGain();
+        osc.type = p.type;
+        osc.frequency.setValueAtTime(p.freq, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(baseFreq * 4.5, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(p.amp, now + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.56);
+      });
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  /**
+   * Updates the Web Audio 3D spatial listener pose for HRTF emitters (graceful headless no-op).
+   */
+  public updateSpatialListener(
+    position: [number, number, number],
+    forward: [number, number, number] = [0, 0, -1],
+    up: [number, number, number] = [0, 1, 0]
+  ): void {
+    if (!this.ctx || !this.ctx.listener) return;
+    try {
+      const listener = this.ctx.listener as AudioListener & {
+        setPosition?: (x: number, y: number, z: number) => void;
+        setOrientation?: (
+          fx: number,
+          fy: number,
+          fz: number,
+          ux: number,
+          uy: number,
+          uz: number
+        ) => void;
+      };
+      const now = this.ctx.currentTime;
+      const [px, py, pz] = position;
+      const [fx, fy, fz] = forward;
+      const [ux, uy, uz] = up;
+      if (
+        !Number.isFinite(px) ||
+        !Number.isFinite(py) ||
+        !Number.isFinite(pz) ||
+        !Number.isFinite(fx) ||
+        !Number.isFinite(fy) ||
+        !Number.isFinite(fz) ||
+        !Number.isFinite(ux) ||
+        !Number.isFinite(uy) ||
+        !Number.isFinite(uz)
+      ) {
+        return;
+      }
+
+      if (listener.positionX && listener.positionY && listener.positionZ) {
+        listener.positionX.setValueAtTime(px, now);
+        listener.positionY.setValueAtTime(py, now);
+        listener.positionZ.setValueAtTime(pz, now);
+      } else if (typeof listener.setPosition === 'function') {
+        listener.setPosition(px, py, pz);
+      }
+
+      if (
+        listener.forwardX &&
+        listener.forwardY &&
+        listener.forwardZ &&
+        listener.upX &&
+        listener.upY &&
+        listener.upZ
+      ) {
+        listener.forwardX.setValueAtTime(fx, now);
+        listener.forwardY.setValueAtTime(fy, now);
+        listener.forwardZ.setValueAtTime(fz, now);
+        listener.upX.setValueAtTime(ux, now);
+        listener.upY.setValueAtTime(uy, now);
+        listener.upZ.setValueAtTime(uz, now);
+      } else if (typeof listener.setOrientation === 'function') {
+        listener.setOrientation(fx, fy, fz, ux, uy, uz);
+      }
+    } catch {
+      // Safe no-op in headless/restricted audio contexts
+    }
+  }
+
+  /**
+   * Emits a 3D HRTF-spatialized Web Audio cue via PannerNode (panningModel = 'HRTF').
+   * Gracefully falls back / returns false when muted or headless.
+   */
+  public playSpatialCue(options: SpatialCueOptions): boolean {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) {
+      return false;
+    }
+    const [x, y, z] = options.position;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      return false;
+    }
+
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+      const freq = Math.max(40, Math.min(4000, options.frequency ?? 440));
+      const dur = Math.max(0.05, Math.min(3.0, options.duration ?? 0.28));
+      const peakGain = Math.max(0.01, Math.min(0.5, options.gain ?? 0.18));
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = options.type ?? 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.85), now + dur);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peakGain, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      if (typeof this.ctx.createPanner === 'function') {
+        const panner = this.ctx.createPanner() as PannerNode & {
+          setPosition?: (px: number, py: number, pz: number) => void;
+        };
+        panner.panningModel = 'HRTF';
+        panner.distanceModel = 'inverse';
+        panner.refDistance = options.refDistance ?? 8;
+        panner.maxDistance = options.maxDistance ?? 600;
+        panner.rolloffFactor = options.rolloffFactor ?? 1.0;
+
+        if (panner.positionX && panner.positionY && panner.positionZ) {
+          panner.positionX.setValueAtTime(x, now);
+          panner.positionY.setValueAtTime(y, now);
+          panner.positionZ.setValueAtTime(z, now);
+        } else if (typeof panner.setPosition === 'function') {
+          panner.setPosition(x, y, z);
+        }
+
+        osc.connect(gain);
+        gain.connect(panner);
+        panner.connect(this.masterGain);
+      } else {
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+      }
+
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Synthesizes a 100% offline procedural Web Audio soundscape cue for Waves 52..63 Cosmic Labs.
+   * Gracefully returns without throwing when muted or in headless environments.
+   */
+  public playLabSoundscape(lab: string): void {
+    if (!useAppStore.getState().soundEnabled || !this.ctx || !this.masterGain) return;
+    try {
+      this.ensureContextRunning();
+      const now = this.ctx.currentTime;
+
+      const osc = this.ctx.createOscillator();
+      const subOsc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      if (lab === 'spacecraft_interiors') {
+        // Quiet LEO cabin avionics hum + telemetry chime
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(392, now);
+        osc.frequency.exponentialRampToValueAtTime(523.25, now + 0.35);
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(98, now);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(720, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.14, now + 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
+      } else if (lab === 'edl_descent') {
+        // Retro-thruster rumble + TRN radar sweep
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(58, now + 0.55);
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(1120, now);
+        subOsc.frequency.exponentialRampToValueAtTime(840, now + 0.16);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(480, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.22, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.62);
+      } else if (lab === 'subsurface_cryo_ocean') {
+        // Deep sub-ice Hydrobot sonar ping + abyssal resonance
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(920, now);
+        osc.frequency.exponentialRampToValueAtTime(740, now + 0.5);
+        subOsc.type = 'triangle';
+        subOsc.frequency.setValueAtTime(68, now);
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(820, now);
+        filter.Q.setValueAtTime(2.6, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.18, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      } else if (lab === 'multi_messenger') {
+        // Synchronized VLBI phase lock + GW/Cherenkov harmonic chirp
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.exponentialRampToValueAtTime(640, now + 0.42);
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(360, now);
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(900, now);
+        filter.Q.setValueAtTime(1.8, now);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.19, now + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+      } else if (lab === 'comet_bolide') {
+        // Sublimation shimmer + bolide infrasound shockwave
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(130, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.68);
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(660, now);
+        subOsc.frequency.exponentialRampToValueAtTime(330, now + 0.48);
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(540, now);
+        filter.frequency.exponentialRampToValueAtTime(120, now + 0.68);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.24, now + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+      } else {
+        return;
+      }
+
+      osc.connect(filter);
+      subOsc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(now);
+      subOsc.start(now);
+      osc.stop(now + 0.75);
+      subOsc.stop(now + 0.75);
+    } catch {
+      // Headless or suspended AudioContext safe no-op
     }
   }
 

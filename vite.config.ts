@@ -32,15 +32,56 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1200,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id: string) {
-          if (id.includes('node_modules/three')) return 'three';
-          if (id.includes('node_modules/@react-three')) return 'r3f';
-          if (id.includes('node_modules/postprocessing')) return 'postprocessing';
-        }
-      }
-    }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-mesh-bvh',
+              test: /[/\\]node_modules[/\\]three-mesh-bvh[/\\]/,
+              priority: 50,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'three',
+              test: /[/\\]node_modules[/\\](three|three-stdlib)[/\\]/,
+              priority: 45,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'postprocessing',
+              test: /[/\\]node_modules[/\\](postprocessing|n8ao)[/\\]/,
+              priority: 40,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'r3f',
+              test: /[/\\]node_modules[/\\]@react-three[/\\]/,
+              priority: 35,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'gsap',
+              test: /[/\\]node_modules[/\\]gsap[/\\]/,
+              priority: 30,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'lucide-react',
+              test: /[/\\]node_modules[/\\]lucide-react[/\\]/,
+              priority: 30,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'vendor-react',
+              test: /[/\\]node_modules[/\\](react|react-dom|scheduler|zustand)[/\\]/,
+              priority: 30,
+              includeDependenciesRecursively: false,
+            },
+          ],
+        },
+      },
+    },
   },
   // @ts-ignore vitest config
   test: {

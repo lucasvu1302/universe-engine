@@ -11,10 +11,19 @@ universe-engine's identity on top of the owner's agent kit (shared policy, kit s
 
 ## Stack & Layout
 
-- **Frontend & 3D**: React 19, TypeScript 5.9, Three.js (`0.185`), React Three Fiber (`@react-three/fiber` 9, `@react-three/drei` 10, `@react-three/postprocessing` 3), `three-mesh-bvh`, `maath`, Zustand 5, GSAP 3, Lenis, Tailwind CSS v4.
-- **Build & Tooling**: Vite 8 (`vite-plugin-glsl` for shaders under `src/shaders/`), ESLint 9 flat config (`eslint.config.js`), Vitest 4 + jsdom (`src/tests/`), Playwright (`e2e/`, port `3000`).
-- **Runtime & Package Manager**: Node 24 (`node:24-alpine` in Docker/CI) and `pnpm >= 12` (`devEngines` in `package.json`, frozen `pnpm-lock.yaml`).
-- **Source structure (`src/`)**: `engine/`, `entities/`, `scenes/`, `shaders/`, `simulation/`, `stores/`, `data/`, `i18n/`, `ui/`, `styles/`, `tests/`.
+- **Frontend & 3D**: React 19, TypeScript 6.0, Three.js (`0.187`), React Three Fiber (`@react-three/fiber` 9, `@react-three/drei` 10, `@react-three/postprocessing` 3), `three-mesh-bvh`, `maath`, Zustand 5, GSAP 3, Lenis, Tailwind CSS v4.
+- **Build & Tooling**: Vite 8 (`vite-plugin-glsl` for shaders under `src/shaders/`), ESLint 10 flat config (`eslint.config.js`), Vitest 5 + jsdom 31 (`src/tests/`), Playwright (`e2e/`, port `3000`).
+- **Runtime & Package Manager**: Node 26 (`node:26-alpine` in Docker/CI) and `pnpm >= 12.23` (`devEngines` in `package.json`, frozen `pnpm-lock.yaml`).
+- **Source structure (`src/`)**:
+  - `data/` (pure `.ts` catalogs, zero runtime `three`/`SimulationClock` imports)
+  - `engine/` (neutral shared subsystems: `three/`, `performance/`, `runtime/`, `progression/`, `camera/`, `navigation/`, `audio/`, `input/`, `xr/`, etc.)
+  - `simulation/` (pure `.ts` physics/math solvers with zero `.tsx` or runtime `zustand` imports; `*Physics.ts` naming)
+  - `stores/` (`useAppStore.ts`, `useSpaceGamesStore.ts`, `usePassportStore.ts`, `labs/` with bidirectional `useAppStore` sync)
+  - `entities/` (3D entities & `Effects/`; no `*Scene.tsx`)
+  - `scenes/` (`SolarSystem/`, `Surfaces/`, `Scenarios/{Launch,EarthHistory,CosmicTimeline}/`, `CosmicLabs/{SolarAndPlanetary,RelativisticAndCompact,CosmologyAndAstrophysics,SpacecraftAndExploration}/` + `cosmicLabRegistry.ts`, `SpaceGames/` + `spaceGameRegistry.ts`)
+  - `ui/` (`{Core,SolarSystem,CosmicLabs,Scenarios,Modals,SpaceGames}/`; zero root `.tsx` files; `TargetHud/` split + colocated locales)
+  - `shaders/`, `i18n/` (shell `locales/{en,vi}.ts`), `styles/`
+  - `tests/` (`{architecture,engine,simulation,scenes,ui,integration}/` + `helpers/repoPaths.ts`)
 
 ## Verification & Checks
 
@@ -29,11 +38,12 @@ universe-engine's identity on top of the owner's agent kit (shared policy, kit s
 ## CI & Deployment
 
 - **Release branch**: `main`. Pushing to `main` triggers `.github/workflows/docker-publish.yml` (runs `typecheck`, `lint`, `test`, then builds and pushes `linux/amd64` to `ghcr.io/lucasvu1302/universe-engine:latest` and `sha-*`).
-- **Container**: `Dockerfile` + `docker/nginx.conf` — hardened unprivileged `nginx:1.27-alpine` static SPA serving `/usr/share/nginx/html` on port `8080` with `/healthz`, immutable asset caching, and security headers.
+- **Container**: `Dockerfile` + `docker/nginx.conf` — hardened unprivileged `nginx:1.30-alpine` static SPA serving `/usr/share/nginx/html` on port `8080` with `/healthz`, immutable asset caching, and security headers.
 - **Production host**: `lucasvu-labs-vps` (look up connection metadata via `agk servers show lucasvu-labs-vps`; secrets never enter this repo). Deployed with `deploy/docker-compose.yml` (`127.0.0.1:18210:8080`, `read_only: true`, `cap_drop: ALL`, `no-new-privileges`) behind host Nginx (`deploy/nginx-vhost.conf`) at `https://universe.lucasvu.io.vn`.
 
 ## Working Here
 
+- **Architecture invariants (`ADR-UNIV-2026-11-28-001`)**: `INV1` forbid `@/scenes/SpaceGames/` imports outside `src/{scenes,ui}/SpaceGames/` (except `spaceGameRegistry` lazy entry in `App.tsx`); `INV2` `PascalCase` for `.tsx`/`*Manager.ts`/`*Director.ts`/`*Controller.ts`/`*Physics.ts` and `camelCase` for `data/`/`use*Store.ts`/`*Registry.ts`/`engines/*Engine.ts`; `INV3` zero `/^waves?\d/i` filenames in `src/` and `e2e/` and no `Wave N` labels in HUDs; `INV4` Two-Tier i18n (keep `src/i18n/locales/` shell keys, colocate new feature/lab `{ en, vi }` dicts).
 - **Decisions & Changelog**: read `DECISIONS.md` before changing behavior. Durable choices get an ADR in `decisions/` (`ADR-UNIV-...`) via the `decision-log` skill; user-visible or deploy changes get a `CHANGELOG.md` `[Unreleased]` entry.
 - **CodeGraph**: enabled (`search.codegraph: true`, `.agents/mcp_config.json`, rendered `.claude/agents/explorer*.md`). Local index `.codegraph/` stays untracked.
 - **Kit working files**: specs live in kit state (`agk run spec next-id`); task reports (`docs/task-report/`) and scratch (`.tmp/`) stay gitignored and excluded from Docker builds.

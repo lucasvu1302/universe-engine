@@ -1,4 +1,5 @@
 import { createGameChannel } from '@/scenes/SpaceGames/shared/gameRuntimeBus';
+import type { CosmicTalentBonuses } from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
 
 export type SurvivorArenaId = 'mars' | 'enceladus' | 'io';
 export type SurvivorSkillId =
@@ -60,6 +61,22 @@ export const SURVIVOR_SKILLS: SurvivorSkillMeta[] = [
   },
 ];
 
+export type SurvivorEvolutionId = 'astral_storm' | 'prism_cataclysm' | 'solar_flare';
+
+export interface SurvivorEvolutionSpec {
+  id: SurvivorEvolutionId;
+  reqA: SurvivorSkillId;
+  reqB: SurvivorSkillId;
+  nameVi: string;
+  nameEn: string;
+}
+
+export const SURVIVOR_EVOLUTIONS: SurvivorEvolutionSpec[] = [
+  { id: 'astral_storm', reqA: 'plasma_spread', reqB: 'orbit_drones', nameVi: 'Bão Tinh Tú', nameEn: 'Astral Storm' },
+  { id: 'prism_cataclysm', reqA: 'lightning_aura', reqB: 'sweep_laser', nameVi: 'Lăng Kính Sét', nameEn: 'Prism Cataclysm' },
+  { id: 'solar_flare', reqA: 'fire_trail', reqB: 'plasma_spread', nameVi: 'Bùng Nổ Mặt Trời', nameEn: 'Solar Flare' },
+];
+
 export interface SurvivorEnemy {
   id: number;
   x: number;
@@ -69,7 +86,9 @@ export interface SurvivorEnemy {
   speed: number;
   radius: number;
   isBoss: boolean;
+  isMegaBoss?: boolean;
   attackTimer: number;
+  hitFlash?: number;
 }
 
 export interface SurvivorBullet {
@@ -114,6 +133,10 @@ export interface SurvivorStepEvents {
   pickup: boolean;
   bossKilled: boolean;
   gameOver: boolean;
+  hitPoints: Array<{ x: number; z: number; color?: string }>;
+  killPoints: Array<{ x: number; z: number; isBoss: boolean }>;
+  hazardDetonations: Array<{ x: number; z: number; radius: number }>;
+  auraTriggered: boolean;
 }
 
 export interface AstroSurvivorState {
@@ -142,6 +165,7 @@ export interface AstroSurvivorState {
   droneAngle: number;
   nextEntityId: number;
   skills: Record<SurvivorSkillId, number>;
+  evolvedWeapons: SurvivorEvolutionId[];
   upgradeChoices: SurvivorSkillId[];
   enemies: SurvivorEnemy[];
   bullets: SurvivorBullet[];
@@ -164,7 +188,9 @@ export interface AstroSurvivorHudSnapshot {
   elapsedSec: number;
   dashReadyRatio: number;
   bossHpRatio: number | null;
+  isMegaBossActive: boolean;
   skills: Record<SurvivorSkillId, number>;
+  evolvedWeapons: SurvivorEvolutionId[];
   upgradeChoices: SurvivorSkillId[];
 }
 
@@ -176,13 +202,18 @@ export type AstroSurvivorCommand =
 const ARENA_LIMIT = 24;
 const WAVE_DURATION_SEC = 18;
 
-export function createAstroSurvivorState(arena: SurvivorArenaId = 'mars'): AstroSurvivorState {
+export function createAstroSurvivorState(
+  arena: SurvivorArenaId = 'mars',
+  bonuses?: CosmicTalentBonuses
+): AstroSurvivorState {
+  const hullMult = bonuses?.hullMult ?? 1;
+  const maxHp = Math.round(100 * hullMult);
   const st: AstroSurvivorState = {
     arena,
     phase: 'playing',
     player: { x: 0, z: 0, yaw: 0, speedNorm: 0 },
-    hp: 100,
-    maxHp: 100,
+    hp: maxHp,
+    maxHp,
     xp: 0,
     xpToNext: 30,
     level: 1,
@@ -209,6 +240,7 @@ export function createAstroSurvivorState(arena: SurvivorArenaId = 'mars'): Astro
       sweep_laser: 0,
       fire_trail: 0,
     },
+    evolvedWeapons: [],
     upgradeChoices: [],
     enemies: [],
     bullets: [],
@@ -251,12 +283,16 @@ function pickUpgradeChoices(state: AstroSurvivorState): SurvivorSkillId[] {
   return picks;
 }
 
-function spawnEnemy(state: AstroSurvivorState, isBoss: boolean): void {
+function spawnEnemy(state: AstroSurvivorState, isBoss: boolean, isMegaBoss = false): void {
   const angle = ((state.nextEntityId * 2.39996) % (Math.PI * 2));
   const dist = isBoss ? 17 : 15 + (state.nextEntityId % 6);
   const x = Math.max(-ARENA_LIMIT + 2, Math.min(ARENA_LIMIT - 2, state.player.x + Math.cos(angle) * dist));
   const z = Math.max(-ARENA_LIMIT + 2, Math.min(ARENA_LIMIT - 2, state.player.z + Math.sin(angle) * dist));
-  const baseHp = isBoss ? 220 + state.wave * 75 : 22 + state.wave * 9;
+  const baseHp = isMegaBoss
+    ? 680 + state.wave * 150
+    : isBoss
+    ? 220 + state.wave * 75
+    : 22 + state.wave * 9;
   state.enemies.push({
     id: state.nextEntityId++,
     x,
@@ -264,16 +300,32 @@ function spawnEnemy(state: AstroSurvivorState, isBoss: boolean): void {
     hp: baseHp,
     maxHp: baseHp,
     speed: isBoss ? 2.8 + state.wave * 0.1 : 3.4 + Math.min(3.5, state.wave * 0.25),
-    radius: isBoss ? 2.1 : 0.9,
+    radius: isMegaBoss ? 3.0 : isBoss ? 2.1 : 0.9,
     isBoss,
+    isMegaBoss,
     attackTimer: isBoss ? 3.5 : 0,
   });
 }
 
-export function applySurvivorUpgrade(state: AstroSurvivorState, skill: SurvivorSkillId): void {
+export function applySurvivorUpgrade(
+  state: AstroSurvivorState,
+  skill: SurvivorSkillId,
+  bonuses?: CosmicTalentBonuses
+): void {
   if (state.phase !== 'level_up') return;
-  state.skills[skill] = Math.min(5, (state.skills[skill] ?? 0) + 1);
-  state.hp = Math.min(state.maxHp, state.hp + 15);
+  const hullMult = bonuses?.hullMult ?? 1;
+  state.skills[skill] = (state.skills[skill] ?? 0) + 1;
+  for (const evo of SURVIVOR_EVOLUTIONS) {
+    if (
+      !state.evolvedWeapons.includes(evo.id) &&
+      state.skills[evo.reqA] >= 2 &&
+      state.skills[evo.reqB] >= 2
+    ) {
+      state.evolvedWeapons.push(evo.id);
+    }
+  }
+  state.maxHp += Math.round(5 * hullMult);
+  state.hp = Math.min(state.maxHp, state.hp + Math.round(20 * hullMult));
   state.upgradeChoices = [];
   state.phase = 'playing';
 }
@@ -281,7 +333,8 @@ export function applySurvivorUpgrade(state: AstroSurvivorState, skill: SurvivorS
 export function stepAstroSurvivor(
   state: AstroSurvivorState,
   rawDt: number,
-  input: { moveX: number; moveZ: number; dash: boolean; burst: boolean }
+  input: { moveX: number; moveZ: number; dash: boolean; burst: boolean },
+  bonuses?: CosmicTalentBonuses
 ): SurvivorStepEvents {
   const events: SurvivorStepEvents = {
     shot: false,
@@ -292,11 +345,24 @@ export function stepAstroSurvivor(
     pickup: false,
     bossKilled: false,
     gameOver: false,
+    hitPoints: [],
+    killPoints: [],
+    hazardDetonations: [],
+    auraTriggered: false,
   };
 
   if (state.phase !== 'playing') return events;
+  const damageMult = bonuses?.damageMult ?? 1;
+  const hullMult = bonuses?.hullMult ?? 1;
+  const econMult = bonuses?.econMult ?? 1;
+  const chronoMult = bonuses?.chronoMult ?? 1;
   const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
   state.elapsedSec += dt;
+  for (const e of state.enemies) {
+    if (e.hitFlash && e.hitFlash > 0) {
+      e.hitFlash = Math.max(0, e.hitFlash - dt * 6.5);
+    }
+  }
   state.waveTimer += dt;
   state.dashCooldown = Math.max(0, state.dashCooldown - dt);
   state.dashActiveTimer = Math.max(0, state.dashActiveTimer - dt);
@@ -313,7 +379,7 @@ export function stepAstroSurvivor(
   }
 
   if (input.dash && state.dashCooldown <= 0) {
-    state.dashCooldown = 2.4;
+    state.dashCooldown = 2.4 / chronoMult;
     state.dashActiveTimer = 0.22;
     state.invulnTimer = Math.max(state.invulnTimer, 0.35);
     events.dash = true;
@@ -323,7 +389,7 @@ export function stepAstroSurvivor(
     state.player.z = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, state.player.z + dz * 3.8));
   }
 
-  const moveSpeed = state.dashActiveTimer > 0 ? 15.5 : 8.2;
+  const moveSpeed = (state.dashActiveTimer > 0 ? 15.5 : 8.2) * chronoMult;
   state.player.x = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, state.player.x + mx * moveSpeed * dt));
   state.player.z = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, state.player.z + mz * moveSpeed * dt));
   state.player.speedNorm = Math.min(1, mag + (state.dashActiveTimer > 0 ? 0.5 : 0));
@@ -331,12 +397,13 @@ export function stepAstroSurvivor(
     state.player.yaw = Math.atan2(mx, mz);
   }
 
-  // Wave progression + Boss spawn every 3rd wave
+  // Wave progression + Boss spawn every 3rd wave + Mega-Boss every 10th wave
   if (state.waveTimer >= WAVE_DURATION_SEC) {
     state.waveTimer -= WAVE_DURATION_SEC;
     state.wave += 1;
-    if (state.wave % 3 === 0 && !state.enemies.some((e) => e.isBoss)) {
-      spawnEnemy(state, true);
+    const isMegaWave = state.wave % 10 === 0;
+    if ((isMegaWave || state.wave % 3 === 0) && !state.enemies.some((e) => e.isBoss)) {
+      spawnEnemy(state, true, isMegaWave);
     }
   }
 
@@ -373,6 +440,7 @@ export function stepAstroSurvivor(
         events.hit = true;
       }
       events.explosion = true;
+      events.hazardDetonations.push({ x: h.x, z: h.z, radius: h.radius });
       state.hazards.splice(i, 1);
     }
   }
@@ -388,15 +456,24 @@ export function stepAstroSurvivor(
     }
   }
 
-  // Auto-fire + manual burst acceleration
+  // Auto-fire + manual burst acceleration (boosted by Astral Storm / Solar Flare dual-skill evolutions)
   const spreadLv = state.skills.plasma_spread;
-  const fireInterval = Math.max(0.12, (input.burst ? 0.18 : 0.34) - spreadLv * 0.03);
+  const hasAstral = state.evolvedWeapons.includes('astral_storm');
+  const hasSolar = state.evolvedWeapons.includes('solar_flare');
+  const hasPrism = state.evolvedWeapons.includes('prism_cataclysm');
+  const fireInterval = Math.max(
+    0.09,
+    (input.burst ? 0.18 : 0.34) - spreadLv * 0.03 - (hasAstral ? 0.03 : 0)
+  );
   if (nearest && state.fireCooldown <= 0 && nearestDist < 22) {
     state.fireCooldown = fireInterval;
     const baseAngle = Math.atan2(nearest.x - state.player.x, nearest.z - state.player.z);
     state.player.yaw = baseAngle;
-    const boltCount = 1 + Math.min(4, spreadLv > 0 ? 2 + Math.floor(spreadLv / 2) : input.burst ? 1 : 0);
-    const dmg = 16 + spreadLv * 5;
+    const boltCount =
+      1 +
+      Math.min(4, spreadLv > 0 ? 2 + Math.floor(spreadLv / 2) : input.burst ? 1 : 0) +
+      (hasAstral ? 2 : 0);
+    const dmg = (16 + spreadLv * 5) * damageMult * (hasSolar ? 1.25 : 1);
     for (let b = 0; b < boltCount; b++) {
       const offset = (b - (boltCount - 1) * 0.5) * 0.18;
       const a = baseAngle + offset;
@@ -425,7 +502,7 @@ export function stepAstroSurvivor(
       const dz = state.player.z + Math.sin(a) * orbitR;
       for (const e of state.enemies) {
         if (Math.hypot(e.x - dx, e.z - dz) < e.radius + 0.85) {
-          e.hp -= (28 + droneLv * 12) * dt;
+          e.hp -= (28 + droneLv * 12) * damageMult * dt;
         }
       }
     }
@@ -437,10 +514,13 @@ export function stepAstroSurvivor(
     state.auraTimer -= dt;
     if (state.auraTimer <= 0) {
       state.auraTimer = Math.max(0.75, 1.8 - auraLv * 0.18);
+      events.auraTriggered = true;
       const radius = 5.2 + auraLv * 0.8;
       for (const e of state.enemies) {
         if (Math.hypot(e.x - state.player.x, e.z - state.player.z) <= radius) {
-          e.hp -= 18 + auraLv * 8;
+          e.hp -= (18 + auraLv * 8) * damageMult;
+          e.hitFlash = 1.0;
+          events.hitPoints.push({ x: e.x, z: e.z, color: '#c084fc' });
         }
       }
     }
@@ -457,10 +537,12 @@ export function stepAstroSurvivor(
       const relX = e.x - state.player.x;
       const relZ = e.z - state.player.z;
       const proj = relX * lx + relZ * lz;
-      if (proj > 0 && proj < beamLen) {
+      const hitFront = proj > 0 && proj < beamLen;
+      const hitBack = hasPrism && proj < 0 && -proj < beamLen;
+      if (hitFront || hitBack) {
         const perp = Math.abs(relX * -lz + relZ * lx);
         if (perp < e.radius + 0.6) {
-          e.hp -= (36 + sweepLv * 14) * dt;
+          e.hp -= (36 + sweepLv * 14) * (hasPrism ? 1.35 : 1) * damageMult * dt;
         }
       }
     }
@@ -485,7 +567,7 @@ export function stepAstroSurvivor(
     p.life -= dt;
     for (const e of state.enemies) {
       if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 1.4) {
-        e.hp -= (18 + trailLv * 8) * dt;
+        e.hp -= (18 + trailLv * 8) * damageMult * dt;
       }
     }
     if (p.life <= 0) state.firePatches.splice(i, 1);
@@ -502,6 +584,8 @@ export function stepAstroSurvivor(
       for (const e of state.enemies) {
         if (Math.hypot(e.x - b.x, e.z - b.z) < e.radius + 0.55) {
           e.hp -= b.damage;
+          e.hitFlash = 1.0;
+          events.hitPoints.push({ x: b.x, z: b.z, color: '#38bdf8' });
           consumed = true;
           break;
         }
@@ -516,11 +600,11 @@ export function stepAstroSurvivor(
     if (e.hp <= 0) {
       state.kills += 1;
       if (e.isBoss) {
-        state.score += 500;
-        state.hp = Math.min(state.maxHp, state.hp + 30);
+        state.score += Math.round(500 * econMult);
+        state.hp = Math.min(state.maxHp, state.hp + Math.round(30 * hullMult));
         events.bossKilled = true;
       } else {
-        state.score += 25 + state.wave * 5;
+        state.score += Math.round((25 + state.wave * 5) * econMult);
       }
       state.crystals.push({
         id: state.nextEntityId++,
@@ -529,6 +613,7 @@ export function stepAstroSurvivor(
         value: e.isBoss ? 40 : 12,
       });
       events.explosion = true;
+      events.killPoints.push({ x: e.x, z: e.z, isBoss: e.isBoss });
       state.enemies.splice(i, 1);
       continue;
     }
@@ -573,8 +658,8 @@ export function stepAstroSurvivor(
       c.z += (dz / dist) * 14 * dt;
     }
     if (dist < 1.35) {
-      state.xp += c.value;
-      state.score += 10;
+      state.xp += Math.round(c.value * econMult);
+      state.score += Math.round(10 * econMult);
       events.pickup = true;
       state.crystals.splice(i, 1);
     }
@@ -599,8 +684,12 @@ export function stepAstroSurvivor(
   return events;
 }
 
-export function snapshotAstroSurvivor(state: AstroSurvivorState): AstroSurvivorHudSnapshot {
+export function snapshotAstroSurvivor(
+  state: AstroSurvivorState,
+  bonuses?: CosmicTalentBonuses
+): AstroSurvivorHudSnapshot {
   const boss = state.enemies.find((e) => e.isBoss);
+  const chronoMult = bonuses?.chronoMult ?? 1;
   return {
     arena: state.arena,
     phase: state.phase,
@@ -613,9 +702,11 @@ export function snapshotAstroSurvivor(state: AstroSurvivorState): AstroSurvivorH
     score: state.score,
     kills: state.kills,
     elapsedSec: Math.round(state.elapsedSec * 10) / 10,
-    dashReadyRatio: Math.max(0, Math.min(1, 1 - state.dashCooldown / 2.4)),
+    dashReadyRatio: Math.max(0, Math.min(1, 1 - state.dashCooldown / (2.4 / chronoMult))),
     bossHpRatio: boss ? Math.max(0, boss.hp / boss.maxHp) : null,
+    isMegaBossActive: Boolean(boss?.isMegaBoss),
     skills: { ...state.skills },
+    evolvedWeapons: [...state.evolvedWeapons],
     upgradeChoices: [...state.upgradeChoices],
   };
 }

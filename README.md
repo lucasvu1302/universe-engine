@@ -5,9 +5,9 @@
 > **100% Native • Zero API Keys • Zero Cost • Offline-First**
 
 [![React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
-[![Three.js](https://img.shields.io/badge/Three.js-r182-black.svg)](https://threejs.org/)
-[![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg)](https://vitejs.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue.svg)](https://www.typescriptlang.org/)
+[![Three.js](https://img.shields.io/badge/Three.js-r187-black.svg)](https://threejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF.svg)](https://vitejs.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue.svg)](https://www.typescriptlang.org/)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-4-38B2AC.svg)](https://tailwindcss.com/)
 
 ---
@@ -63,8 +63,8 @@
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js 18+
-- [pnpm](https://pnpm.io/) 9+
+- Node.js 26+
+- [pnpm](https://pnpm.io/) 12+
 
 ### Quickstart (Zero Configuration Needed)
 ```bash

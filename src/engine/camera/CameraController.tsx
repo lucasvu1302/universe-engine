@@ -213,8 +213,8 @@ export const CameraController: React.FC = () => {
       return;
     }
 
-    // Do not overwrite CinematicDirector or run Free Flight behind open Game Hub modal
-    if (storeState.cinemaMode) {
+    // Do not overwrite CinematicDirector or run Orbit when Photon Cam tracks the wavefront
+    if (storeState.cinemaMode || (storeState.lightSpeedDsnOpen && storeState.dsnPhotonCamActive)) {
       input.resetDeltas();
       return;
     }

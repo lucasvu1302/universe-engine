@@ -6,14 +6,24 @@ import { InputManager } from '@/engine/input/InputManager';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { useAppStore } from '@/stores/useAppStore';
 import {
+  calculateRunShardReward,
+  computeCosmicTalentBonuses,
+  mergeWorkshopWithPrestigeBonuses,
+} from '@/scenes/SpaceGames/shared/cosmicPrestigeEngine';
+import {
+  animateAlienMonster,
   animateHumanoidRun,
+  buildAlienSwarmRig,
   buildAstronautRig,
   buildBossTitanRig,
   disposeObjectTree,
   NOOP_RAYCAST,
 } from '@/scenes/SpaceGames/shared/CharacterModels';
+import { CombatVfxSystem, type HealthBarEntry } from '@/scenes/SpaceGames/shared/CombatVfx';
+import { createStoneBumpTexture } from '@/scenes/SpaceGames/shared/ProceduralPbrTextures';
 import { createHudThrottle } from '@/scenes/SpaceGames/shared/gameHudThrottle';
 import {
+  CosmicSkyDome,
   createPlanetaryArenaTexture,
   SpaceGameStarfield,
 } from '@/scenes/SpaceGames/shared/SpaceGameBackdrop';
@@ -60,81 +70,125 @@ const ARENA_VISUALS: Record<
   },
 };
 
+const MAX_SWARM_POOL = 28;
 const MAX_INSTANCES = 48;
+const DUST_POOL = 40;
 const dummyObj = new THREE.Object3D();
+
+function getSurvivorBonuses() {
+  const gp = useAppStore.getState().gameProgress as unknown as {
+    cosmicTalents?: Parameters<typeof computeCosmicTalentBonuses>[0];
+    survivorUpgrades?: { hull?: number; plasma?: number; magnet?: number };
+  };
+  const base = computeCosmicTalentBonuses(gp.cosmicTalents);
+  const su = gp.survivorUpgrades;
+  return mergeWorkshopWithPrestigeBonuses(base, {
+    hullLv: su?.hull,
+    damageLv: su?.plasma,
+    econLv: su?.magnet,
+  });
+}
 
 export const AstroSurvivorScene: React.FC = () => {
   const { camera } = useThree();
   const [arena, setArena] = useState<SurvivorArenaId>('mars');
+  const cosmicTalents = useAppStore((s) => s.gameProgress.cosmicTalents);
+  const survivorUpgrades = (useAppStore((s) => s.gameProgress) as unknown as {
+    survivorUpgrades?: { hull?: number; plasma?: number; magnet?: number };
+  }).survivorUpgrades;
+  const bonuses = useMemo(
+    () =>
+      mergeWorkshopWithPrestigeBonuses(computeCosmicTalentBonuses(cosmicTalents), {
+        hullLv: survivorUpgrades?.hull,
+        damageLv: survivorUpgrades?.plasma,
+        econLv: survivorUpgrades?.magnet,
+      }),
+    [cosmicTalents, survivorUpgrades]
+  );
+  const bonusesRef = useRef(bonuses);
+  bonusesRef.current = bonuses;
 
-  const stateRef = useRef<AstroSurvivorState>(createAstroSurvivorState('mars'));
+  const stateRef = useRef<AstroSurvivorState>(createAstroSurvivorState('mars', bonuses));
   const throttleRef = useRef(createHudThrottle(67));
   const pointerFireRef = useRef(false);
   const firePointerIdRef = useRef<number | null>(null);
   const recordedRef = useRef(false);
   const droneMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const recoilRef = useRef(0);
 
   const playerRig = useMemo(() => buildAstronautRig('#38bdf8'), []);
   const bossRig = useMemo(() => buildBossTitanRig(), []);
+  const swarmPool = useMemo(
+    () =>
+      Array.from({ length: MAX_SWARM_POOL }, (_, idx) =>
+        buildAlienSwarmRig(idx % 4 === 0 ? 'ravager' : 'stalker')
+      ),
+    []
+  );
+  const vfx = useMemo(() => new CombatVfxSystem(), []);
+  const hpScratch = useMemo<HealthBarEntry[]>(() => [], []);
+  const shakeOut = useMemo(() => new THREE.Vector3(), []);
 
-  const enemyInstRef = useRef<THREE.InstancedMesh>(null);
   const bulletInstRef = useRef<THREE.InstancedMesh>(null);
   const crystalInstRef = useRef<THREE.InstancedMesh>(null);
   const hazardInstRef = useRef<THREE.InstancedMesh>(null);
   const firePatchInstRef = useRef<THREE.InstancedMesh>(null);
+  const dustInstRef = useRef<THREE.InstancedMesh>(null);
   const orbitDronesRef = useRef<THREE.Group>(null);
   const sweepLaserRef = useRef<THREE.Mesh>(null);
   const auraRingRef = useRef<THREE.Mesh>(null);
 
   const localResources = useMemo(() => {
-    const enemyGeo = new THREE.OctahedronGeometry(0.85, 1);
-    const enemyMat = new THREE.MeshStandardMaterial({
-      color: '#f43f5e',
-      emissive: '#be123c',
-      emissiveIntensity: 0.9,
-      roughness: 0.3,
-      metalness: 0.65,
-    });
-    const bulletGeo = new THREE.SphereGeometry(0.28, 8, 8);
-    const bulletMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
-    const crystalGeo = new THREE.OctahedronGeometry(0.42, 0);
-    const crystalMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+    const bulletGeo = new THREE.CapsuleGeometry(0.13, 0.92, 4, 8);
+    bulletGeo.rotateX(Math.PI / 2);
+    const bulletMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', toneMapped: false });
+    const crystalGeo = new THREE.OctahedronGeometry(0.45, 0);
+    const crystalMat = new THREE.MeshBasicMaterial({ color: '#22d3ee', toneMapped: false });
     const hazardGeo = new THREE.RingGeometry(0.75, 1.0, 28);
     hazardGeo.rotateX(-Math.PI / 2);
     const hazardMat = new THREE.MeshBasicMaterial({
-      color: '#ef4444',
+      color: '#f43f5e',
       transparent: true,
-      opacity: 0.8,
+      opacity: 0.85,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     const patchGeo = new THREE.CircleGeometry(1.15, 14);
     patchGeo.rotateX(-Math.PI / 2);
     const patchMat = new THREE.MeshBasicMaterial({
-      color: '#f97316',
+      color: '#fb923c',
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     // Unit-length beam shifted forward [0, +1] along +Z so scale.z matches engine sweep hitbox 1:1 (G11)
-    const sweepGeo = new THREE.BoxGeometry(0.22, 0.22, 1.0);
+    const sweepGeo = new THREE.BoxGeometry(0.24, 0.24, 1.0);
     sweepGeo.translate(0, 0, 0.5);
-    const sweepMat = new THREE.MeshBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.85 });
+    const sweepMat = new THREE.MeshBasicMaterial({
+      color: '#fb7185',
+      transparent: true,
+      opacity: 0.9,
+      toneMapped: false,
+    });
     const auraGeo = new THREE.RingGeometry(4.6, 5.2, 36);
     auraGeo.rotateX(-Math.PI / 2);
     const auraMat = new THREE.MeshBasicMaterial({
       color: '#c084fc',
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.65,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     const groundGeo = new THREE.CylinderGeometry(28, 30, 1.5, 48);
     const spireGeo = new THREE.ConeGeometry(1.6, 5.5, 6);
     const droneOrbGeo = new THREE.OctahedronGeometry(0.38, 0);
-    const droneOrbMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+    const droneOrbMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', toneMapped: false });
+    const dustGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    const dustMat = new THREE.MeshBasicMaterial({ color: '#fdba74', transparent: true, opacity: 0.45 });
+    const groundBump = createStoneBumpTexture();
 
     return {
-      enemyGeo,
-      enemyMat,
       bulletGeo,
       bulletMat,
       crystalGeo,
@@ -151,14 +205,17 @@ export const AstroSurvivorScene: React.FC = () => {
       spireGeo,
       droneOrbGeo,
       droneOrbMat,
+      dustGeo,
+      dustMat,
+      groundBump,
     };
   }, []);
 
   useEffect(() => {
     const snapCameraToPlayer = () => {
       const p = stateRef.current.player;
-      camera.position.set(p.x * 0.72, 11.2, p.z + 18.8);
-      camera.lookAt(p.x * 0.85, 2.2, p.z - 5.5);
+      camera.position.set(p.x * 0.72, 11.4, p.z + 18.6);
+      camera.lookAt(p.x * 0.85, 2.0, p.z - 5.2);
     };
 
     astroSurvivorChannel.resetTouch();
@@ -191,30 +248,34 @@ export const AstroSurvivorScene: React.FC = () => {
     document.addEventListener('visibilitychange', onVis);
 
     const unsub = astroSurvivorChannel.subscribeCommand((cmd) => {
+      const curBonuses = getSurvivorBonuses();
       if (cmd.type === 'select_upgrade') {
-        applySurvivorUpgrade(stateRef.current, cmd.skill);
+        applySurvivorUpgrade(stateRef.current, cmd.skill, curBonuses);
         AudioManager.getInstance().playLevelUp();
+        vfx.spawnShockwave(stateRef.current.player.x, 0.25, stateRef.current.player.z, '#38bdf8', 7, 0.55);
         throttleRef.current.forceEmit(performance.now(), () =>
-          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current))
+          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current, curBonuses))
         );
       } else if (cmd.type === 'switch_arena') {
-        stateRef.current = createAstroSurvivorState(cmd.arena);
+        stateRef.current = createAstroSurvivorState(cmd.arena, curBonuses);
         recordedRef.current = false;
         clearFire();
+        vfx.clear();
         astroSurvivorChannel.resetTouch();
         snapCameraToPlayer();
         setArena(cmd.arena);
         throttleRef.current.forceEmit(performance.now(), () =>
-          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current))
+          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current, curBonuses))
         );
       } else if (cmd.type === 'restart') {
-        stateRef.current = createAstroSurvivorState(stateRef.current.arena);
+        stateRef.current = createAstroSurvivorState(stateRef.current.arena, curBonuses);
         recordedRef.current = false;
         clearFire();
+        vfx.clear();
         astroSurvivorChannel.resetTouch();
         snapCameraToPlayer();
         throttleRef.current.forceEmit(performance.now(), () =>
-          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current))
+          astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(stateRef.current, curBonuses))
         );
       }
     });
@@ -229,9 +290,15 @@ export const AstroSurvivorScene: React.FC = () => {
       document.removeEventListener('visibilitychange', onVis);
       disposeObjectTree(playerRig.root);
       disposeObjectTree(bossRig.root);
-      Object.values(localResources).forEach((res) => res.dispose());
+      swarmPool.forEach((rig) => disposeObjectTree(rig.root));
+      vfx.dispose();
+      Object.values(localResources).forEach((res) => {
+        if (res && (res as { userData?: { localOwned?: boolean } }).userData?.localOwned !== false) {
+          res.dispose();
+        }
+      });
     };
-  }, [playerRig, bossRig, localResources, camera]);
+  }, [playerRig, bossRig, swarmPool, vfx, localResources, camera]);
 
   const spires = useMemo(() => {
     const arr: Array<{ x: number; z: number; s: number }> = [];
@@ -264,13 +331,42 @@ export const AstroSurvivorScene: React.FC = () => {
       Boolean(astroSurvivorChannel.touchActions.burst);
 
     const clampedDt = Math.min(Math.max(delta, 0.001), 0.05);
-    const ev = stepAstroSurvivor(st, clampedDt, { moveX, moveZ, dash, burst });
+    const curBonuses = bonusesRef.current;
+    const ev = stepAstroSurvivor(st, clampedDt, { moveX, moveZ, dash, burst }, curBonuses);
     const audio = AudioManager.getInstance();
-    if (ev.shot) audio.playLaserShot();
+
+    if (ev.shot) {
+      audio.playLaserShot();
+      recoilRef.current = 1.0;
+      const mx = st.player.x + Math.sin(st.player.yaw) * 0.85;
+      const mz = st.player.z + Math.cos(st.player.yaw) * 0.85;
+      vfx.spawnMuzzleFlash(mx, 1.08, mz, '#38bdf8', burst ? 1.25 : 0.95);
+    }
+    if (ev.dash) {
+      audio.playDashBoost();
+      vfx.spawnShockwave(st.player.x, 0.18, st.player.z, '#fbbf24', 4.5, 0.35);
+    }
+    if (ev.auraTriggered) {
+      vfx.spawnShockwave(st.player.x, 0.2, st.player.z, '#c084fc', 5.6 + st.skills.lightning_aura * 0.8, 0.42);
+    }
+    for (const hp of ev.hitPoints) {
+      vfx.spawnHitImpact(hp.x, 1.0, hp.z, hp.color ?? '#fbbf24', false);
+    }
+    for (const kp of ev.killPoints) {
+      vfx.spawnExplosion(kp.x, kp.isBoss ? 2.2 : 1.0, kp.z, kp.isBoss ? '#f43f5e' : '#fb923c', kp.isBoss);
+    }
+    for (const hz of ev.hazardDetonations) {
+      vfx.spawnExplosion(hz.x, 0.5, hz.z, '#ef4444', false);
+    }
     if (ev.explosion) audio.playExplosion();
-    if (ev.dash) audio.playDashBoost();
-    if (ev.hit) audio.playHitDamage();
-    if (ev.pickup) audio.playCorePickup();
+    if (ev.hit) {
+      audio.playHitDamage();
+      vfx.spawnHitImpact(st.player.x, 1.1, st.player.z, '#f43f5e', true);
+    }
+    if (ev.pickup) {
+      audio.playCorePickup();
+      vfx.spawnMuzzleFlash(st.player.x, 0.9, st.player.z, '#22d3ee', 0.65);
+    }
     if (ev.levelUp) {
       audio.playLevelUp();
       astroSurvivorChannel.resetTouch();
@@ -280,45 +376,81 @@ export const AstroSurvivorScene: React.FC = () => {
     if (ev.gameOver && !recordedRef.current) {
       recordedRef.current = true;
       astroSurvivorChannel.resetTouch();
-      useAppStore.getState().recordGameResult('astro_survivor', { score: st.score, wave: st.wave });
+      const creditsEarned = Math.max(15, Math.round(st.score * 0.12 + st.wave * 15));
+      const shardsEarned = calculateRunShardReward('astro_survivor', {
+        wave: st.wave,
+        score: st.score,
+      });
+      (useAppStore.getState().recordGameResult as (g: 'astro_survivor', p: Record<string, unknown>) => void)(
+        'astro_survivor',
+        { score: st.score, wave: st.wave, creditsEarned, shardsEarned }
+      );
     }
 
-    // Update 3D Astronaut rig
-    playerRig.root.position.set(st.player.x, 0.05, st.player.z);
+    recoilRef.current = Math.max(0, recoilRef.current - clampedDt * 8.0);
+    vfx.update(clampedDt);
+
+    // Update 3D Astronaut rig + firing arm recoil kick (boots flush at y = 0)
+    playerRig.root.position.set(st.player.x, 0, st.player.z);
     playerRig.root.rotation.y = st.player.yaw;
     animateHumanoidRun(playerRig, st.elapsedSec, st.player.speedNorm, st.dashActiveTimer > 0);
+    if (playerRig.rightArm && recoilRef.current > 0.01) {
+      playerRig.rightArm.rotation.x -= recoilRef.current * 0.25;
+    }
 
-    // Update Boss rig if active
+    // Update Overlord Boss Titan rig
     const boss = st.enemies.find((e) => e.isBoss);
     bossRig.root.visible = Boolean(boss);
+    hpScratch.length = 0;
     if (boss) {
       bossRig.root.position.set(boss.x, 0, boss.z);
       bossRig.root.rotation.y = Math.atan2(st.player.x - boss.x, st.player.z - boss.z);
       animateHumanoidRun(bossRig, st.elapsedSec * 0.65, 0.85, false);
+      const megaScale = boss.isMegaBoss ? 1.45 : 1.0;
+      const bossFlash = megaScale * (1 + (boss.hitFlash ?? 0) * 0.1);
+      bossRig.root.scale.setScalar(bossFlash);
+      hpScratch.push({
+        x: boss.x,
+        y: boss.isMegaBoss ? 9.0 : 6.4,
+        z: boss.z,
+        ratio: boss.hp / boss.maxHp,
+        width: boss.isMegaBoss ? 5.0 : 3.4,
+      });
     }
 
-    // Update regular enemies instanced mesh
-    if (enemyInstRef.current) {
-      let idx = 0;
-      for (const e of st.enemies) {
-        if (e.isBoss || idx >= MAX_INSTANCES) continue;
-        dummyObj.position.set(e.x, 0.85 + Math.sin(st.elapsedSec * 6 + e.id) * 0.15, e.z);
-        dummyObj.rotation.set(0, st.elapsedSec * 2 + e.id, 0);
-        dummyObj.scale.setScalar(1.0);
-        dummyObj.updateMatrix();
-        enemyInstRef.current.setMatrixAt(idx++, dummyObj.matrix);
+    // Update articulated 3D Alien Swarmer monsters + floating 3D HP bars
+    let swarmIdx = 0;
+    for (const e of st.enemies) {
+      if (e.isBoss || swarmIdx >= MAX_SWARM_POOL) continue;
+      const slotIdx = swarmIdx++;
+      const rig = swarmPool[slotIdx];
+      rig.root.visible = true;
+      rig.root.position.set(e.x, 0.04, e.z);
+      rig.root.rotation.y = Math.atan2(st.player.x - e.x, st.player.z - e.z);
+      const baseScale = (slotIdx % 4 === 0 ? 1.22 : 1.0) * (e.radius / 0.9);
+      animateAlienMonster(rig, st.elapsedSec + e.id * 0.37, 1.0, e.hitFlash ?? 0, baseScale);
+      if (e.hp < e.maxHp) {
+        hpScratch.push({
+          x: e.x,
+          y: 2.05,
+          z: e.z,
+          ratio: e.hp / e.maxHp,
+          width: 1.35,
+        });
       }
-      enemyInstRef.current.count = idx;
-      enemyInstRef.current.instanceMatrix.needsUpdate = true;
     }
+    for (let i = swarmIdx; i < MAX_SWARM_POOL; i++) {
+      swarmPool[i].root.visible = false;
+    }
+    vfx.updateHealthBars(hpScratch, camera.quaternion);
 
-    // Bullets
+    // Velocity-oriented glowing plasma bolts
     if (bulletInstRef.current) {
       const count = Math.min(st.bullets.length, MAX_INSTANCES);
       for (let i = 0; i < count; i++) {
         const b = st.bullets[i];
         dummyObj.position.set(b.x, 1.05, b.z);
-        dummyObj.rotation.set(0, 0, 0);
+        dummyObj.rotation.set(0, Math.atan2(b.vx, b.vz), 0);
         dummyObj.scale.setScalar(1.0);
         dummyObj.updateMatrix();
         bulletInstRef.current.setMatrixAt(i, dummyObj.matrix);
@@ -373,7 +505,25 @@ export const AstroSurvivorScene: React.FC = () => {
       firePatchInstRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    // Orbiting Attack Drones (exact engine count & spacing) & Sweep Laser (exact forward reach, G11)
+    // Drifting ambient atmospheric embers/dust
+    if (dustInstRef.current) {
+      for (let i = 0; i < DUST_POOL; i++) {
+        const angle = i * 1.618 + st.elapsedSec * 0.25;
+        const rad = 4 + (i % 9) * 2.4;
+        dummyObj.position.set(
+          Math.cos(angle) * rad,
+          0.4 + ((i * 0.7 + st.elapsedSec * 0.65) % 4.5),
+          Math.sin(angle) * rad
+        );
+        dummyObj.rotation.set(st.elapsedSec + i, st.elapsedSec * 0.7, 0);
+        dummyObj.scale.setScalar(0.8 + (i % 3) * 0.35);
+        dummyObj.updateMatrix();
+        dustInstRef.current.setMatrixAt(i, dummyObj.matrix);
+      }
+      dustInstRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    // Orbiting Attack Drones & Sweep Laser
     if (orbitDronesRef.current) {
       const droneLv = st.skills.orbit_drones;
       const droneCount = droneLv > 0 ? Math.min(4, 1 + droneLv) : 0;
@@ -409,25 +559,25 @@ export const AstroSurvivorScene: React.FC = () => {
       auraRingRef.current.scale.setScalar(pulse);
     }
 
-    // Frame-rate-independent action camera framing hero, swarmers & giant horizon planet (M8)
+    // Action follow camera + micro combat shake
     const camDamp = 1 - Math.exp(-7 * clampedDt);
     const targetCamX = st.player.x * 0.72;
-    const targetCamY = 11.2;
-    const targetCamZ = st.player.z + 18.8;
-    camera.position.x += (targetCamX - camera.position.x) * camDamp;
-    camera.position.y += (targetCamY - camera.position.y) * camDamp;
-    camera.position.z += (targetCamZ - camera.position.z) * camDamp;
-    camera.lookAt(st.player.x * 0.85, 2.2, st.player.z - 5.5);
+    const targetCamY = 11.4;
+    const targetCamZ = st.player.z + 18.6;
+    vfx.getShakeOffset(st.elapsedSec, shakeOut);
+    camera.position.x += (targetCamX - camera.position.x) * camDamp + shakeOut.x * 0.35;
+    camera.position.y += (targetCamY - camera.position.y) * camDamp + shakeOut.y * 0.35;
+    camera.position.z += (targetCamZ - camera.position.z) * camDamp + shakeOut.z * 0.35;
+    camera.lookAt(st.player.x * 0.85, 2.0, st.player.z - 5.2);
 
-    // Throttled HUD sync (<= 15 Hz) or immediate on discrete phase transitions
     const now = performance.now();
     if (ev.levelUp || ev.gameOver || ev.bossKilled) {
       throttleRef.current.forceEmit(now, () =>
-        astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(st))
+        astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(st, curBonuses))
       );
     } else {
       throttleRef.current.maybeEmit(now, () =>
-        astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(st))
+        astroSurvivorChannel.publishSnapshot(snapshotAstroSurvivor(st, curBonuses))
       );
     }
   });
@@ -453,20 +603,39 @@ export const AstroSurvivorScene: React.FC = () => {
   return (
     <group>
       <color attach="background" args={[vis.bg]} />
-      <fog attach="fog" args={[vis.fog, 36, 130]} />
-      <ambientLight intensity={0.8} />
-      <hemisphereLight args={['#bae6fd', vis.ground, 0.9]} />
-      <directionalLight position={[18, 28, 14]} intensity={2.25} color="#fff7ed" />
-      <SpaceGameStarfield tintHex={vis.grid} />
+      <fog attach="fog" args={[vis.fog, 38, 132]} />
+      <ambientLight intensity={0.68} />
+      <hemisphereLight args={['#bae6fd', vis.ground, 0.78]} />
+      <directionalLight
+        castShadow
+        position={[18, 30, 14]}
+        intensity={2.3}
+        color="#fff7ed"
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-near={2}
+        shadow-camera-far={95}
+        shadow-camera-left={-30}
+        shadow-camera-right={30}
+        shadow-camera-top={30}
+        shadow-camera-bottom={-30}
+        shadow-bias={-0.0006}
+        shadow-normalBias={0.03}
+      />
+      <CosmicSkyDome zenithHex={vis.bg} horizonHex={vis.fog} nebulaHex={vis.grid} />
+      <SpaceGameStarfield tintHex={vis.grid} count={1300} />
 
-      {/* Planetary Arena Ground with Procedural Craters & Concentric Tactical Rings */}
+      {/* Planetary Arena Ground with Procedural Craters, Relief BumpMap & Real Shadows */}
       <mesh
         position={[0, -0.75, 0]}
         geometry={localResources.groundGeo}
+        receiveShadow
         raycast={NOOP_RAYCAST}
       >
         <meshStandardMaterial
           map={groundTex ?? undefined}
+          bumpMap={localResources.groundBump ?? undefined}
+          bumpScale={0.08}
           color={groundTex ? '#ffffff' : vis.ground}
           roughness={0.85}
           metalness={0.08}
@@ -474,7 +643,7 @@ export const AstroSurvivorScene: React.FC = () => {
       </mesh>
       <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={NOOP_RAYCAST}>
         <ringGeometry args={[26.2, 27.2, 64]} />
-        <meshBasicMaterial color={vis.grid} transparent opacity={0.65} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={vis.grid} transparent opacity={0.72} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
 
       {/* Perimeter Canyon Spires / Ice Pillars */}
@@ -484,9 +653,11 @@ export const AstroSurvivorScene: React.FC = () => {
           position={[sp.x, sp.s * 2.1, sp.z]}
           scale={[sp.s, sp.s, sp.s]}
           geometry={localResources.spireGeo}
+          castShadow
+          receiveShadow
           raycast={NOOP_RAYCAST}
         >
-          <meshStandardMaterial color={vis.spire} roughness={0.88} />
+          <meshStandardMaterial color={vis.spire} roughness={0.86} />
         </mesh>
       ))}
 
@@ -497,7 +668,7 @@ export const AstroSurvivorScene: React.FC = () => {
           <meshStandardMaterial
             color={vis.horizonBody}
             emissive={vis.horizonBody}
-            emissiveIntensity={0.2}
+            emissiveIntensity={0.22}
             roughness={0.68}
           />
         </mesh>
@@ -509,9 +680,12 @@ export const AstroSurvivorScene: React.FC = () => {
         )}
       </group>
 
-      {/* Articulated Hero Astronaut & Wave Boss */}
+      {/* Articulated Hero Astronaut, Overlord Boss Titan & 28 Articulated Alien Swarmer Pool */}
       <primitive object={playerRig.root} />
       <primitive object={bossRig.root} />
+      {swarmPool.map((rig, idx) => (
+        <primitive key={idx} object={rig.root} />
+      ))}
 
       {/* Orbiting Attack Drones */}
       <group ref={orbitDronesRef} visible={false}>
@@ -548,13 +722,10 @@ export const AstroSurvivorScene: React.FC = () => {
         raycast={NOOP_RAYCAST}
       />
 
-      {/* Instanced Dynamic Entities (frustumCulled=false so entities never vanish off-origin, M1) */}
-      <instancedMesh
-        ref={enemyInstRef}
-        args={[localResources.enemyGeo, localResources.enemyMat, MAX_INSTANCES]}
-        frustumCulled={false}
-        raycast={NOOP_RAYCAST}
-      />
+      {/* Pooled Combat VFX & Floating 3D Monster HP Bars */}
+      <primitive object={vfx.group} />
+
+      {/* Instanced Dynamic Entities (frustumCulled=false, NOOP_RAYCAST) */}
       <instancedMesh
         ref={bulletInstRef}
         args={[localResources.bulletGeo, localResources.bulletMat, MAX_INSTANCES]}
@@ -576,6 +747,12 @@ export const AstroSurvivorScene: React.FC = () => {
       <instancedMesh
         ref={firePatchInstRef}
         args={[localResources.patchGeo, localResources.patchMat, 24]}
+        frustumCulled={false}
+        raycast={NOOP_RAYCAST}
+      />
+      <instancedMesh
+        ref={dustInstRef}
+        args={[localResources.dustGeo, localResources.dustMat, DUST_POOL]}
         frustumCulled={false}
         raycast={NOOP_RAYCAST}
       />

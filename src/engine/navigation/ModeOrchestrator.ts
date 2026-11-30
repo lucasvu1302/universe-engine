@@ -1,10 +1,21 @@
-import { ActiveCosmicLab, ActiveSpaceGame, ActiveSurface, useAppStore } from '@/stores/useAppStore';
+import {
+  ActiveCosmicLab,
+  ActiveSpaceGame,
+  AnyActiveSurface,
+  type EarthObservatoryId,
+  type ExoplanetSystemId,
+  useAppStore,
+} from '@/stores/useAppStore';
+import { getCosmicLabEntry } from '@/scenes/CosmicLabs/cosmicLabRegistry';
+import type { SpectralBand } from '@/simulation/cosmic/SpectralBandsPhysics';
+import { SPECTRAL_BANDS } from '@/simulation/cosmic/SpectralBandsPhysics';
 import { CameraManager } from '@/engine/camera/CameraManager';
 import { CinematicDirector } from '@/engine/camera/CinematicDirector';
 import { SimulationManager } from '@/simulation/core/SimulationManager';
 import { SimulationEventBus } from '@/simulation/core/SimulationEventBus';
 import { AudioManager } from '@/engine/audio/AudioManager';
 import { getPlanetaryEventById } from '@/data/planetaryEventsData';
+import { usePlanetSandboxStore } from '@/stores/usePlanetSandboxStore';
 
 /**
  * Cross-system exclusive mode orchestrator.
@@ -40,7 +51,7 @@ export class ModeOrchestrator {
     }
   }
 
-  private clearExclusiveSystems(): void {
+  private clearExclusiveSystems(options?: { preserveTour?: boolean }): void {
     this.cancelPendingTakeoff();
 
     const sim = SimulationManager.getInstance();
@@ -53,10 +64,14 @@ export class ModeOrchestrator {
       CinematicDirector.getInstance().exitCinemaMode();
     }
 
+    const preserveTour = Boolean(options?.preserveTour);
+
+    usePlanetSandboxStore.getState().clearTransientTools();
+
     useAppStore.setState({
       compareMode: false,
       scaleExplorer: false,
-      activeTour: false,
+      activeTour: preserveTour ? store.activeTour : false,
       photoMode: false,
       inExoSystem: false,
       activeSurface: 'none',
@@ -64,11 +79,22 @@ export class ModeOrchestrator {
       activeCosmicLab: 'none',
       activeSpaceGame: 'none',
       gameHubOpen: false,
+      webXrOpen: false,
+      cosmicPassportOpen: false,
+      deepSpaceFleetOpen: false,
+      povLockedProbeId: null,
       isSandboxOpen: false,
       isTarsOpen: false,
       solarStormActive: false,
       missionPlannerOpen: false,
       missionLaunching: false,
+      alignmentObservatoryOpen: false,
+      scienceMode: false,
+      lightSpeedDsnOpen: false,
+      dsnPhotonCamActive: false,
+      sonificationOpen: false,
+      storyStudioOpen: false,
+      customTourActive: preserveTour ? store.customTourActive : false,
       planetariumTelescopeTarget: 'none',
       trappistViewMode: 'system',
       dysonMode: 'dyson_swarm',
@@ -76,7 +102,11 @@ export class ModeOrchestrator {
       relativityTab: 'dilation_lensing',
       relativityDivePlaying: false,
       kesslerTriggered: false,
+      kirkwoodViewMode: 'belt_resonances',
       reEntryActive: false,
+      slingshotTabActive: false,
+      galaxyAtlasSelectedId: null,
+      webXrTabletopPreview: false,
     });
 
     const cam = CameraManager.getInstance();
@@ -84,19 +114,39 @@ export class ModeOrchestrator {
     cam.setFov(50);
   }
 
-  public enterCosmicLab(lab: ActiveCosmicLab): void {
-    if (lab === 'none') {
+  public enterCosmicLab(lab: ActiveCosmicLab, options?: { preserveTour?: boolean }): void {
+    const entry = getCosmicLabEntry(lab);
+    if (!entry) {
       this.exitCosmicLab();
       return;
     }
 
-    this.clearExclusiveSystems();
+    this.clearExclusiveSystems(options);
     useAppStore.setState({
-      activeCosmicLab: lab,
+      activeCosmicLab: entry.id,
       cameraMode: 'ORBIT',
     });
-    useAppStore.getState().recordRecentExperience(lab);
-    CameraManager.getInstance().setCosmicLabMode(lab);
+    useAppStore.getState().recordRecentExperience(entry.id);
+    useAppStore.getState().recordPassportLab(entry.id);
+    AudioManager.getInstance().playLabSoundscape(entry.soundProfile);
+    CameraManager.getInstance().setCosmicLabMode(entry.id);
+  }
+
+  public applyLabSubMode(lab: ActiveCosmicLab, subMode?: string): void {
+    if (!subMode) return;
+    getCosmicLabEntry(lab)?.applySubMode?.(subMode);
+  }
+
+  public enterExoplanetSystem(systemId: ExoplanetSystemId): void {
+    useAppStore.getState().setExoplanetSystemId(systemId);
+    this.enterCosmicLab('exoplanet_atlas');
+  }
+
+  public enterEarthObservatory(siteId?: EarthObservatoryId): void {
+    if (siteId) {
+      useAppStore.getState().setEarthObservatoryId(siteId);
+    }
+    this.enterCosmicLab('earth_observatory');
   }
 
   public exitCosmicLab(): void {
@@ -110,20 +160,22 @@ export class ModeOrchestrator {
       relativityTab: 'dilation_lensing',
       relativityDivePlaying: false,
       kesslerTriggered: false,
+      kirkwoodViewMode: 'belt_resonances',
       cameraMode: 'ORBIT',
     });
+    useAppStore.getState().setLaniakeaScaleTier('laniakea_flow');
     const cam = CameraManager.getInstance();
     cam.setFov(50);
     cam.flyToSolarSystemOverview();
   }
 
-  public enterSurface(surface: ActiveSurface): void {
+  public enterSurface(surface: AnyActiveSurface, options?: { preserveTour?: boolean }): void {
     if (surface === 'none') {
-      this.exitAllModes();
+      this.exitAllModes(options);
       return;
     }
 
-    this.clearExclusiveSystems();
+    this.clearExclusiveSystems(options);
     useAppStore.setState({
       activeSurface: surface,
       cameraMode: 'ORBIT',
@@ -131,6 +183,7 @@ export class ModeOrchestrator {
     useAppStore
       .getState()
       .recordRecentExperience(surface === 'europa' || surface === 'titan' ? `land_${surface}` : 'land_surface');
+    useAppStore.getState().recordPassportSurface(surface);
     CameraManager.getInstance().setSurfaceMode(surface);
   }
 
@@ -170,6 +223,8 @@ export class ModeOrchestrator {
     useAppStore.setState({
       solarStormActive: true,
       missionPlannerOpen: false,
+      lightSpeedDsnOpen: false,
+      sonificationOpen: false,
       cameraMode: 'ORBIT',
       targetId: 'earth',
     });
@@ -182,7 +237,7 @@ export class ModeOrchestrator {
     const next = force !== undefined ? force : !store.missionPlannerOpen;
 
     if (!next) {
-      useAppStore.setState({ missionPlannerOpen: false, missionLaunching: false });
+      useAppStore.setState({ missionPlannerOpen: false, missionLaunching: false, slingshotTabActive: false });
       return;
     }
 
@@ -190,9 +245,117 @@ export class ModeOrchestrator {
     useAppStore.setState({
       missionPlannerOpen: true,
       solarStormActive: false,
+      alignmentObservatoryOpen: false,
+      lightSpeedDsnOpen: false,
+      sonificationOpen: false,
       cameraMode: 'ORBIT',
       targetId: 'sun',
     });
+    CameraManager.getInstance().flyToSolarSystemOverview();
+  }
+
+  public toggleAlignmentObservatory(force?: boolean, presetTargetId?: string): void {
+    const store = useAppStore.getState();
+    const next = force !== undefined ? force : !store.alignmentObservatoryOpen;
+
+    if (!next) {
+      useAppStore.setState({ alignmentObservatoryOpen: false });
+      return;
+    }
+
+    this.clearExclusiveSystems();
+    useAppStore.setState({
+      alignmentObservatoryOpen: true,
+      alignmentTargetId: presetTargetId ?? store.alignmentTargetId,
+      solarStormActive: false,
+      missionPlannerOpen: false,
+      lightSpeedDsnOpen: false,
+      sonificationOpen: false,
+      cameraMode: 'ORBIT',
+      targetId: 'sun',
+    });
+    useAppStore.getState().recordRecentExperience('alignment_scanner');
+    CameraManager.getInstance().flyToSolarSystemOverview();
+  }
+
+  public toggleScienceMode(force?: boolean, band?: SpectralBand): void {
+    const store = useAppStore.getState();
+    const next = force !== undefined ? force : !store.scienceMode;
+
+    if (!next) {
+      useAppStore.setState({ scienceMode: false, spectralCompareMode: 'single' });
+      return;
+    }
+
+    const chosenBand = band ?? store.spectralBand;
+    this.clearExclusiveSystems();
+    useAppStore.setState({
+      scienceMode: true,
+      spectralBand: chosenBand,
+      solarStormActive: false,
+      missionPlannerOpen: false,
+      alignmentObservatoryOpen: false,
+      lightSpeedDsnOpen: false,
+      sonificationOpen: false,
+      deepSpaceFleetOpen: false,
+      cameraMode: 'ORBIT',
+    });
+    useAppStore.getState().recordRecentExperience('multi_spectral');
+    const bandIdx = SPECTRAL_BANDS.findIndex((b) => b.id === chosenBand);
+    AudioManager.getInstance().playSpectralShift(bandIdx >= 0 ? bandIdx : 0);
+  }
+
+  public toggleLightSpeedDsn(force?: boolean, presetTargetId?: string): void {
+    const store = useAppStore.getState();
+    const next = force !== undefined ? force : !store.lightSpeedDsnOpen;
+    if (!next) {
+      useAppStore.setState({ lightSpeedDsnOpen: false, dsnPhotonCamActive: false });
+      return;
+    }
+    this.clearExclusiveSystems();
+    const cleanTarget =
+      presetTargetId && !presetTargetId.startsWith('constellation_') && presetTargetId !== 'sun'
+        ? presetTargetId
+        : store.dsnTargetId;
+    useAppStore.setState({
+      lightSpeedDsnOpen: true,
+      dsnTargetId: cleanTarget,
+      dsnPulsePlaying: true,
+      cameraMode: 'ORBIT',
+      targetId: 'sun',
+    });
+    useAppStore.getState().recordRecentExperience('lightspeed_dsn');
+    CameraManager.getInstance().flyToSolarSystemOverview();
+  }
+
+  public toggleSonification(force?: boolean): void {
+    const store = useAppStore.getState();
+    const next = force !== undefined ? force : !store.sonificationOpen;
+    if (!next) {
+      useAppStore.setState({ sonificationOpen: false, sonificationPlaying: false });
+      return;
+    }
+    this.clearExclusiveSystems();
+    useAppStore.setState({
+      sonificationOpen: true,
+      cameraMode: 'ORBIT',
+    });
+    useAppStore.getState().recordRecentExperience('data_sonification');
+  }
+
+  public toggleDeepSpaceFleet(force?: boolean): void {
+    const store = useAppStore.getState();
+    const next = force !== undefined ? force : !store.deepSpaceFleetOpen;
+    if (!next) {
+      useAppStore.setState({ deepSpaceFleetOpen: false, povLockedProbeId: null });
+      return;
+    }
+    this.clearExclusiveSystems();
+    useAppStore.setState({
+      deepSpaceFleetOpen: true,
+      cameraMode: 'ORBIT',
+    });
+    useAppStore.getState().recordRecentExperience('deep_space_fleet');
     CameraManager.getInstance().flyToSolarSystemOverview();
   }
 
@@ -257,8 +420,8 @@ export class ModeOrchestrator {
     cam.flyToSolarSystemOverview();
   }
 
-  public exitAllModes(): void {
-    this.clearExclusiveSystems();
+  public exitAllModes(options?: { preserveTour?: boolean }): void {
+    this.clearExclusiveSystems(options);
     useAppStore.setState({ cameraMode: 'ORBIT' });
   }
 }
