@@ -58,3 +58,4 @@ All notable changes to universe-engine. Format: [Keep a Changelog 1.1.0](https:/
 ### Security
 
 - Local builds and CI no longer install `source-map-js` 1.2.1, which a crafted source map could use to stall the build (`GHSA-68fv-2mgg-jv7q`, high): Tailwind's Vite plugin now shares the patched 1.2.4 that PostCSS already used. The deployed site never shipped this package. (`SPEC-UNIV-2026-11-30-003`)
+- Local builds and CI no longer install `cross-spawn` 7.0.6, which could run injected commands on Windows when a tool spawned a batch file (`GHSA-ghv9-86vm-4v8m`, critical): ESLint and the `cross-env` package that `@react-three/drei` pulls in now use 7.1.2, from Dependabot's pull request #4. The deployed site never shipped this package. (`SPEC-UNIV-2026-12-01-005`)
