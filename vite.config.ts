@@ -1,8 +1,94 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import glsl from 'vite-plugin-glsl';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'path';
+
+/** Folder, under the app's base URL, that holds detect-gpu's GPU benchmark tables. */
+export const DETECT_GPU_BENCHMARKS_DIR = 'detect-gpu/benchmarks';
+
+/** detect-gpu's MIT licence in the build output, beside its tables folder. */
+export const DETECT_GPU_LICENSE_FILE = 'detect-gpu/LICENSE.txt';
+
+const DETECT_GPU_TABLE_FILE = /^[a-z0-9-]+\.json$/;
+
+/**
+ * Ships detect-gpu's GPU benchmark tables with the app, so `getGPUTier` reads them from the app's
+ * own origin instead of unpkg.com. The dev server answers `<base>detect-gpu/benchmarks/<table>`
+ * from the installed package, and the build writes the same tables, with the package's licence,
+ * into the output. The tables always match the installed detect-gpu, and the repository keeps no
+ * copy of them. The plugin lives in this file because Vite's native config loader rejects relative
+ * imports without a file extension, and this repo's tsconfig does not allow `.ts` import paths.
+ */
+export function detectGpuBenchmarks({
+  packageDir = installedDetectGpuDir(),
+}: { packageDir?: string } = {}): Plugin {
+  const tablesDir = path.join(packageDir, 'dist', 'benchmarks');
+  let base = '/';
+
+  return {
+    name: 'universe:detect-gpu-benchmarks',
+
+    configResolved(config) {
+      base = config.base;
+    },
+
+    configureServer(server) {
+      const tables = new Set(listDetectGpuTables(tablesDir));
+      const prefix = `${base}${DETECT_GPU_BENCHMARKS_DIR}/`;
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '').split('?')[0];
+        const table = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
+        // Only the exact table names pass, so `..`, encoded or nested paths never reach the disk.
+        if ((req.method !== 'GET' && req.method !== 'HEAD') || !tables.has(table)) {
+          next();
+          return;
+        }
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.end(fs.readFileSync(path.join(tablesDir, table)));
+      });
+    },
+
+    generateBundle() {
+      for (const table of listDetectGpuTables(tablesDir)) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `${DETECT_GPU_BENCHMARKS_DIR}/${table}`,
+          source: fs.readFileSync(path.join(tablesDir, table)),
+        });
+      }
+      this.emitFile({
+        type: 'asset',
+        fileName: DETECT_GPU_LICENSE_FILE,
+        source: fs.readFileSync(path.join(packageDir, 'LICENSE')),
+      });
+    },
+  };
+}
+
+/** The tables in detect-gpu's benchmarks folder; stops dev and build when there are none to ship. */
+function listDetectGpuTables(tablesDir: string): string[] {
+  const tables = fs.existsSync(tablesDir)
+    ? fs
+        .readdirSync(tablesDir)
+        .filter((name) => DETECT_GPU_TABLE_FILE.test(name))
+        .sort()
+    : [];
+  if (tables.length === 0) {
+    throw new Error(
+      `detectGpuBenchmarks: no detect-gpu benchmark tables in ${tablesDir}. ` +
+        'Without them every GPU falls back to the lowest quality tier.'
+    );
+  }
+  return tables;
+}
+
+function installedDetectGpuDir(): string {
+  return path.dirname(createRequire(import.meta.url).resolve('detect-gpu/package.json'));
+}
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -19,7 +105,8 @@ export default defineConfig({
         '**/*.fs'
       ],
       warnDuplicatedImports: false
-    })
+    }),
+    detectGpuBenchmarks()
   ],
   resolve: {
     alias: {

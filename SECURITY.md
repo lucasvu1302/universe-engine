@@ -12,8 +12,7 @@ Say where you found it (the live site, a local build or the Docker image), which
 
 ## What 3D Universe Engine does in your browser
 
-- It has no account, no analytics and no API key, and it loads its own files from the site that serves it.
-- It makes one request to another site: at start-up, the `detect-gpu` library downloads its graphics benchmark list from `unpkg.com` to choose a quality level. That request shows unpkg your IP address and the kind of graphics chip you have. Without a network connection the library cannot rate your chip, and the app starts at its lowest quality level.
+- It has no account, no analytics and no API key, and it loads its own files from the site that serves it, including the graphics benchmark list that the `detect-gpu` library uses to choose a quality level.
 - It keeps your settings and progress only in your browser's local storage, under `universe_engine_lang`, `universe_recent_experiences`, `universe_vip_bookmarks`, `universe_night_vision_red`, `universe_cosmic_passport_v1` and `universe_space_games_v1`. Clearing the site's data removes them.
 - It uses the microphone only after you start voice commands. Voice commands and spoken replies use your browser's own speech recognition and speech synthesis, and some browsers, such as Chrome, process speech with their maker's online service.
 - A production build registers a service worker (`/sw.js`) that caches the app's own files, so it also opens offline.
