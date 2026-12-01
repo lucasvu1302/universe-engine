@@ -35,6 +35,10 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          // With includeDependenciesRecursively: false a group takes only the packages its test
+          // names. A runtime dependency left out lands in another chunk; if that chunk imports the
+          // group back, the two chunks import each other and the production build can open on a
+          // blank page. src/tests/architecture/productionChunkGraph.test.ts fails on any such cycle.
           groups: [
             {
               name: 'three-mesh-bvh',
@@ -56,7 +60,9 @@ export default defineConfig({
             },
             {
               name: 'r3f',
-              test: /[/\\]node_modules[/\\]@react-three[/\\]/,
+              // react-use-measure and maath are runtime dependencies of @react-three/*; outside
+              // this group they land in the entry chunk, which imports r3f.
+              test: /[/\\]node_modules[/\\](@react-three|react-use-measure|maath)[/\\]/,
               priority: 35,
               includeDependenciesRecursively: false,
             },
@@ -74,7 +80,9 @@ export default defineConfig({
             },
             {
               name: 'vendor-react',
-              test: /[/\\]node_modules[/\\](react|react-dom|scheduler|zustand)[/\\]/,
+              // zustand/traditional imports use-sync-external-store; outside this group it lands
+              // in a shared chunk that imports React from here.
+              test: /[/\\]node_modules[/\\](react|react-dom|scheduler|zustand|use-sync-external-store)[/\\]/,
               priority: 30,
               includeDependenciesRecursively: false,
             },
