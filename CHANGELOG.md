@@ -51,3 +51,7 @@ All notable changes to universe-engine. Format: [Keep a Changelog 1.1.0](https:/
 - Overhauled mobile touch ergonomics by replacing dual pointer/passive-touch handlers with unified Pointer Events (`TouchOrbitGestureEngine`), touch-only zero-allocation orbit inertia, logarithmic 2-finger pinch zoom without 2-to-1 jumps, double-tap quick zoom, `pointercancel` cleanup, `touch-action: none`, `overscroll-behavior: none`, `100dvh` viewport sizing, compact mobile `TargetHUD` (`max-h-[30dvh]`), and one-handed `MobileZoomControls`. (`ADR-UNIV-2026-11-24-001`, `SPEC-UNIV-2026-11-24-001`)
 - Fixed sunken character feet in `JetpackOdysseyScene` (`st.player.y + 0.06` deck alignment), Exo-Miner Habitat pad rim clipping, and boot/foot origin alignment in `CharacterModels.ts` (`buildAstronautRig`, `buildRealisticHumanRig`, `buildSpaceMechRig`). (`SPEC-UNIV-2026-11-27-005`)
 - Fixed missing interactive laptop action buttons across all 6 games (`DesktopActionBar`), Mech Arena right-click `contextmenu` interruption on canvas, Exo-Miner left-click laser mining support, Starlight Sanctuary mobile `onMove(x, y)` coordinate forwarding, and Starlight Sanctuary initial camera clearance ahead of Cổng Tam Quan. (`SPEC-UNIV-2026-11-27-004`)
+
+### Security
+
+- Local builds and CI no longer install `source-map-js` 1.2.1, which a crafted source map could use to stall the build (`GHSA-68fv-2mgg-jv7q`, high): Tailwind's Vite plugin now shares the patched 1.2.4 that PostCSS already used. The deployed site never shipped this package. (`SPEC-UNIV-2026-11-30-003`)
