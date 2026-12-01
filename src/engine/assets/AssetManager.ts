@@ -14,8 +14,8 @@ export class AssetManager {
   // Non-color data masks must remain in linear NoColorSpace
   private readonly LINEAR_DATA_KEYS = new Set<string>(['earth_specular', 'earth_clouds']);
 
-  // Third-party planetary maps bundled in /public/textures/planets. Their source was not recorded, so they
-  // stay outside the MIT License until they are replaced (ADR-UNIV-2026-11-30-001).
+  // Planet maps in /public/textures/planets are Solar System Scope's (CC BY 4.0, not MIT), resized or converted
+  // as README › Credits lists. Every file there needs a Credits row and an entry here (ADR-UNIV-2026-12-01-001).
   private readonly LOCAL_MAPS: Record<string, string> = {
     earth_day: '/textures/planets/earth_day.jpg',
     earth_night: '/textures/planets/earth_night.jpg',
@@ -25,7 +25,7 @@ export class AssetManager {
     mars: '/textures/planets/mars.jpg',
     jupiter: '/textures/planets/jupiter.jpg',
     saturn: '/textures/planets/saturn.jpg',
-    saturn_rings: '/textures/planets/saturn_ring.jpg',
+    saturn_rings: '/textures/planets/saturn_ring.png',
     venus: '/textures/planets/venus.jpg',
     mercury: '/textures/planets/mercury.jpg',
     uranus: '/textures/planets/uranus.jpg',

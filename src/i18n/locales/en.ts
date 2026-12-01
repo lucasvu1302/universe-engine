@@ -399,7 +399,9 @@ export const en: TranslationSchema = {
     audioToggle: 'Spatial Audio Atmosphere',
     audioDesc: 'Full multi-dimensional space soundscape and Kepler harmonices synth',
     reducedMotionToggle: 'Reduced Camera Vibration',
-    reducedMotionDesc: 'Dampen high-speed aerodynamic screen shake and violent turbulence'
+    reducedMotionDesc: 'Dampen high-speed aerodynamic screen shake and violent turbulence',
+    planetMapsCredit: 'Planet maps',
+    planetMapsCreditNote: 'resized or converted'
   },
   photo: {
     title: 'ASTRONOMICAL PHOTO MODE',

@@ -399,7 +399,9 @@ export const vi: TranslationSchema = {
     audioToggle: 'Âm Thanh Không Gian',
     audioDesc: 'Âm thanh vũ trụ đa chiều và nhạc nền giao hưởng Kepler',
     reducedMotionToggle: 'Giảm Rung Lắc Camera',
-    reducedMotionDesc: 'Hạn chế hiệu ứng rung chấn khí động học khi bay ở tốc độ cao'
+    reducedMotionDesc: 'Hạn chế hiệu ứng rung chấn khí động học khi bay ở tốc độ cao',
+    planetMapsCredit: 'Bản đồ hành tinh',
+    planetMapsCreditNote: 'đã thu nhỏ hoặc đổi định dạng'
   },
   photo: {
     title: 'CHẾ ĐỘ CHỤP ẢNH VŨ TRỤ',

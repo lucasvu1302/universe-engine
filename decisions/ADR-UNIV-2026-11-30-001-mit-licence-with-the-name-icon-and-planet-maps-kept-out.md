@@ -1,11 +1,11 @@
 ---
 id: ADR-UNIV-2026-11-30-001
-status: accepted
+status: superseded
 date: 2026-11-30
 decision-makers: [owner]
 scope: ["LICENSE", "README.md", "package.json", "index.html", "public/**", "src/engine/assets/**"]
 supersedes: []
-superseded-by:
+superseded-by: ADR-UNIV-2026-12-01-001
 refs: ["owner request 2026-11-30: 'chuẩn bị open source và license dự án này check nookbar làm giống theo nhé'", "owner option card 2026-11-30: 'Loại khỏi MIT, thay sau (Recommended)'", "owner option card 2026-11-30: 'Dọn tài liệu, giữ tên app (Recommended)'", "owner option card 2026-11-30: 'Áp dụng giống nookbar (Recommended)'", SPEC-UNIV-2026-11-30-002]
 ---
 

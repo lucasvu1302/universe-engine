@@ -5,6 +5,9 @@ import { AudioManager } from '@/engine/audio/AudioManager';
 import { PerformanceManager } from '@/engine/performance/PerformanceManager';
 import { useTranslation } from '@/i18n';
 
+const PLANET_MAPS_SOURCE_URL = 'https://www.solarsystemscope.com/textures/';
+const PLANET_MAPS_LICENCE_URL = 'https://creativecommons.org/licenses/by/4.0/';
+
 export const SettingsModal: React.FC = () => {
   const { t, language, setLanguage } = useTranslation();
   const isSettingsOpen = useAppStore((state) => state.isSettingsOpen);
@@ -32,7 +35,7 @@ export const SettingsModal: React.FC = () => {
   const handleKeyDownTrap = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'Tab' || !dialogRef.current) return;
     const focusable = dialogRef.current.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
     );
     if (focusable.length === 0) return;
     const first = focusable[0];
@@ -252,6 +255,32 @@ export const SettingsModal: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* CC BY 4.0 credit for the bundled planet maps (ADR-UNIV-2026-12-01-001, README › Credits) */}
+        <p
+          data-testid="settings-planet-maps-credit"
+          className="border-t border-white/10 pt-4 text-[10px] leading-relaxed text-slate-400"
+        >
+          {t('settings.planetMapsCredit')}:{' '}
+          <a
+            href={PLANET_MAPS_SOURCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sky-400 underline-offset-2 hover:text-sky-300 hover:underline"
+          >
+            Solar System Scope
+          </a>
+          ,{' '}
+          <a
+            href={PLANET_MAPS_LICENCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sky-400 underline-offset-2 hover:text-sky-300 hover:underline"
+          >
+            CC BY 4.0
+          </a>{' '}
+          ({t('settings.planetMapsCreditNote')})
+        </p>
       </div>
     </div>
   );

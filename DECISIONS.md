@@ -10,13 +10,19 @@ Generated index of workspace-wide (`UNIV`) rules. Read it before changing code i
 | --- | --- | --- |
 | [ADR-UNIV-2026-11-23-001](decisions/ADR-UNIV-2026-11-23-001-standalone-repo-and-kit-governance.md) | `*` | Keep universe-engine as a standalone personal repository with agent-kit (`UNIV` ADRs, `CHANGELOG.md`, CodeGraph) committed at root; keep `docs/task-report/`, `.tmp/`, `.codegraph/` and `.claude/settings.local.json` gitignored and excluded from Docker builds. |
 | [ADR-UNIV-2026-11-28-001](decisions/ADR-UNIV-2026-11-28-001-layered-architecture-file-naming-and-two-tier-i18n.md) | `src/**`, `e2e/**` | Keep `src/simulation/` pure `.ts` (no `zustand`/React); share helpers via `src/engine/` (never `@/scenes/SpaceGames/`); use declarative lab/game registries; ban `Wave*`/`wave*` filenames (`PascalCase` components/managers/`*Physics`, `camelCase` data/stores/registries); use Two-Tier i18n. |
-| [ADR-UNIV-2026-11-30-001](decisions/ADR-UNIV-2026-11-30-001-mit-licence-with-the-name-icon-and-planet-maps-kept-out.md) | `LICENSE`, `README.md`, `package.json`, `index.html`, `public/**`, `src/engine/assets/**` | Keep LICENSE GitHub's MIT text with only 2026 and Lucasvu Labs filled in. The 3D Universe Engine name, the app icon and public/textures/planets stay outside it, as README › License says. Add a third-party image, sound or model only with its source and a redistributable licence. |
+| [ADR-UNIV-2026-12-01-001](decisions/ADR-UNIV-2026-12-01-001-mit-licence-name-and-icon-kept-out-and-cc-by-planet-maps.md) | `LICENSE`, `README.md`, `CONTRIBUTING.md`, `.github/pull_request_template.md`, `package.json`, `index.html`, `public/**`, `docs/images/**`, `src/engine/assets/**`, `src/ui/Modals/SettingsModal.tsx` | Keep LICENSE GitHub's MIT text with only 2026 and Lucasvu Labs filled in; the name and the app icon stay outside it. Planet maps are Solar System Scope's, CC BY 4.0, credited in README › Credits and Settings. A third-party asset needs its source, a redistributable licence and a Credits row. |
 
 ## Proposed (not binding)
 
 | ID | Scope | Rule |
 | --- | --- | --- |
 | [ADR-UNIV-2026-11-24-001](decisions/ADR-UNIV-2026-11-24-001-unified-touch-gestures-and-space-game-hub.md) | `src/engine/camera/**`, `src/scenes/SpaceGames/**`, `src/ui/SpaceGames/**` | Route all canvas orbit/pinch gestures through `TouchOrbitGestureEngine` with touch-only zero-allocation inertia in `CameraManager`. Build every Space Game as a pure TypeScript engine plus a lazy-loaded R3F scene (`0` dynamic point/spot lights, `disposeObjectTree` cleanup, `<= 15 Hz` HUD sync). |
+
+## Not in force
+
+| ID | Status | Rule |
+| --- | --- | --- |
+| [ADR-UNIV-2026-11-30-001](decisions/ADR-UNIV-2026-11-30-001-mit-licence-with-the-name-icon-and-planet-maps-kept-out.md) | superseded by [ADR-UNIV-2026-12-01-001](decisions/ADR-UNIV-2026-12-01-001-mit-licence-name-and-icon-kept-out-and-cc-by-planet-maps.md) | Keep LICENSE GitHub's MIT text with only 2026 and Lucasvu Labs filled in. The 3D Universe Engine name, the app icon and public/textures/planets stay outside it, as README › License says. Add a third-party image, sound or model only with its source and a redistributable licence. |
 
 ## Repository indexes
 

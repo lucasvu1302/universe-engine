@@ -16,6 +16,16 @@ Fly from the Sun to the edge of the observable universe, land on other worlds, r
   <a href="#license">License</a>
 </p>
 
+<p align="center">
+  <img src="docs/images/solar-system.jpg" width="820" alt="The solar system around the Sun, with planet orbits, Earth's info panel and the orbital radar">
+</p>
+
+<p align="center">
+  <img src="docs/images/earth.jpg" width="270" alt="Earth up close, with its cloud cover and a cyclone">
+  <img src="docs/images/moon-landing.jpg" width="270" alt="The Apollo 11 lander on the Moon, with Earth above the horizon">
+  <img src="docs/images/launch-orbit.jpg" width="270" alt="A Dragon capsule in low Earth orbit, 280 km above Earth">
+</p>
+
 > **100% Native • Zero API Keys • Zero Cost • Offline-First**
 
 [![React](https://img.shields.io/badge/React-19-blue.svg)](https://react.dev/)
@@ -121,6 +131,29 @@ Bug reports, ideas and pull requests are welcome.
 - [Security](SECURITY.md): how to report a vulnerability privately, and what the app does in your browser.
 - [Decisions](DECISIONS.md) · [Changelog](CHANGELOG.md)
 
+## Credits
+
+The planet maps in `public/textures/planets/` come from the [Solar Textures](https://www.solarsystemscope.com/textures/) pack by [Solar System Scope](https://www.solarsystemscope.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and downloaded on 2026-12-01. Solar System Scope based them on NASA elevation and imagery data. We resized or converted some of them, as the table shows, and share the changed files under the same licence. The app shows this credit in **Settings** too, and the screenshots in `docs/images/` show these maps.
+
+| File | Solar System Scope map | Changes |
+| --- | --- | --- |
+| `sun.jpg` | `2k_sun.jpg` | Resized to 1024×512 |
+| `mercury.jpg` | `2k_mercury.jpg` | Resized to 1024×512 |
+| `venus.jpg` | `2k_venus_surface.jpg` | Resized to 1024×512 |
+| `earth_day.jpg` | `2k_earth_daymap.jpg` | Renamed only |
+| `earth_night.jpg` | `8k_earth_nightmap.jpg` | Resized to 4096×2048 |
+| `earth_clouds.png` | `2k_earth_clouds.jpg` | Resized to 1024×512, saved as a greyscale PNG whose alpha channel is the cloud brightness |
+| `earth_specular.jpg` | `2k_earth_specular_map.tif` | Converted from TIFF to a greyscale JPEG |
+| `moon.jpg` | `2k_moon.jpg` | Resized to 1024×512 |
+| `mars.jpg` | `2k_mars.jpg` | Resized to 1024×512 |
+| `jupiter.jpg` | `2k_jupiter.jpg` | Resized to 1024×512 |
+| `saturn.jpg` | `2k_saturn.jpg` | Renamed only |
+| `saturn_ring.png` | `2k_saturn_ring_alpha.png` | Renamed only |
+| `uranus.jpg` | `2k_uranus.jpg` | Resized to 1024×512 |
+| `neptune.jpg` | `2k_neptune.jpg` | Resized to 1024×512 |
+
+An image, sound or model that someone else made joins the repository only with its source and a licence that allows sharing it, and gets a row here. `src/tests/architecture/planetTextureProvenance.test.ts` fails when a planet map has no row.
+
 ## License
 
 3D Universe Engine's code and documentation are available under the [MIT License](LICENSE), © 2026 Lucasvu Labs.
@@ -128,7 +161,7 @@ Bug reports, ideas and pull requests are welcome.
 The licence does not cover:
 
 - **The name and the icon.** The 3D Universe Engine name and its app icon, the SVG drawn in `index.html` and `public/manifest.webmanifest`, are © 2026 Lucasvu Labs, all rights reserved. A fork or a copy that you distribute or host needs a name and an icon of its own.
-- **The planet maps in `public/textures/planets/`.** These images come from third parties, and where they came from was not recorded when they were added. They are not available under the MIT License, and they will be replaced with maps whose licence allows sharing them.
+- **The planet maps in `public/textures/planets/`, and the screenshots in `docs/images/` that show them.** The maps are Solar System Scope's, available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) rather than the MIT License. [Credits](#credits) lists where each one comes from and what we changed; keep that credit when you share the maps or the screenshots.
 - **Dependencies.** Each package keeps its own licence. GSAP, for example, uses its [Standard "No Charge" License](https://gsap.com/standard-license).
 
-The reasons are in [ADR-UNIV-2026-11-30-001](decisions/ADR-UNIV-2026-11-30-001-mit-licence-with-the-name-icon-and-planet-maps-kept-out.md).
+The reasons are in [ADR-UNIV-2026-12-01-001](decisions/ADR-UNIV-2026-12-01-001-mit-licence-name-and-icon-kept-out-and-cc-by-planet-maps.md).

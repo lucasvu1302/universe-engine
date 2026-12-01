@@ -158,6 +158,8 @@ export interface TranslationSchema {
     audioDesc: string;
     reducedMotionToggle: string;
     reducedMotionDesc: string;
+    planetMapsCredit: string;
+    planetMapsCreditNote: string;
   };
   photo: {
     title: string;

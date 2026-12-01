@@ -20,7 +20,7 @@ Thanks for helping make 3D Universe Engine better. Bug reports, ideas and pull r
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org): `feat:`, `fix:`, `docs:`, `ci:`, `chore:` …
 - **Offline-first, with no keys.** The app runs on the browser's own APIs (WebGL, Web Audio, Web Speech, WebXR), with no backend, no account, no API key and no paid service. Bundle what it needs instead of calling another site.
 - **Interface text** comes in English and Vietnamese in the same change: shared strings in `src/i18n/locales/en.ts` and `vi.ts`, and a feature's own strings in an `{ en, vi }` dictionary next to its code.
-- **Images, sounds and models** that you did not make need a source and a licence that allows sharing them. Name both in the pull request.
+- **Images, sounds and models** that you did not make need a source and a licence that allows sharing them. Name both in the pull request and add a row to [README › Credits](README.md#credits).
 - **Changes users can see** get a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 - **No new dependency** before we agree on it in an issue.
 - Read [the decisions](DECISIONS.md) before changing how the code is laid out. In short: `src/simulation/` stays plain TypeScript without React or stores, shared helpers live in `src/engine/`, and file names follow [ADR-UNIV-2026-11-28-001](decisions/ADR-UNIV-2026-11-28-001-layered-architecture-file-naming-and-two-tier-i18n.md).
