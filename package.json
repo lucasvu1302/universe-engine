@@ -39,7 +39,7 @@
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "three": "^0.187.0",
-    "three-mesh-bvh": "^0.10.0",
+    "three-mesh-bvh": "^0.10.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
